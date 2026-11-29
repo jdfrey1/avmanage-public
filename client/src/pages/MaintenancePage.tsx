@@ -5,8 +5,8 @@ import { AvionicsDatabases } from '@/components/AvionicsDatabases'
 import { Select } from '@/components/ui/select'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useUrlState } from '@/lib/navigation'
-import { AlertTriangle, Camera, Paperclip, Plus, X, Download, FileText, FlaskConical, Receipt, BookOpen } from 'lucide-react'
-import { api, logbookApi, type Squawk, type MaintenanceInterval, type InspectionItem, type MaintenanceAttachment, type LogbookEntry, type LogbookDocument, type LogbookCategory, type LogbookCitation, type TrackerLogbookEntry, type AdItem, type AdListResponse } from '@/lib/api'
+import { AlertTriangle, Camera, ListTodo, Paperclip, Plus, X, Download, FileText, FlaskConical, Receipt, BookOpen } from 'lucide-react'
+import { api, logbookApi, type Squawk, type MaintenanceTodo, type MaintenanceInterval, type InspectionItem, type MaintenanceAttachment, type LogbookEntry, type LogbookDocument, type LogbookCategory, type LogbookCitation, type TrackerLogbookEntry, type AdItem, type AdListResponse } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input, openPicker } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -14,9 +14,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
-type Tab = 'squawks' | 'tracking' | 'logbook' | 'oil' | 'engine' | 'databases'
-const TABS: readonly Tab[] = ['squawks', 'tracking', 'logbook', 'oil', 'engine', 'databases']
-const TAB_LABELS: Record<Tab, string> = { squawks: 'Squawks', tracking: 'Tracking', logbook: 'Logbooks', oil: 'Oil', engine: 'Data Logs', databases: 'Databases' }
+type Tab = 'squawks' | 'todo' | 'tracking' | 'logbook' | 'oil' | 'engine' | 'databases'
+const TABS: readonly Tab[] = ['squawks', 'todo', 'tracking', 'logbook', 'oil', 'engine', 'databases']
+const TAB_LABELS: Record<Tab, string> = { squawks: 'Squawks', todo: 'To-Do', tracking: 'Tracking', logbook: 'Logbooks', oil: 'Oil', engine: 'Data Logs', databases: 'Databases' }
 type SquawkStatus = 'open' | 'in_progress' | 'resolved'
 type Severity = 'major' | 'minor' | 'note'
 
@@ -44,7 +44,7 @@ const STATUS_LABEL: Record<SquawkStatus, string> = {
   resolved:    'Resolved',
 }
 
-async function uploadAttachment(file: File, parentType: 'log' | 'squawk', parentId: string) {
+async function uploadAttachment(file: File, parentType: 'log' | 'squawk' | 'todo', parentId: string) {
   const fd = new FormData()
   fd.append('file', file)
   fd.append('parent_type', parentType)
@@ -117,7 +117,7 @@ function StagedFileList({ files, onRemove }: { files: File[]; onRemove: (i: numb
 
 // ── AttachmentStrip ──────────────────────────────────────────────────────────
 
-function AttachmentStrip({ parentType, parentId, reloadKey }: { parentType: 'log' | 'squawk'; parentId: string; reloadKey?: number }) {
+function AttachmentStrip({ parentType, parentId, reloadKey }: { parentType: 'log' | 'squawk' | 'todo'; parentId: string; reloadKey?: number }) {
   const [attachments, setAttachments] = useState<MaintenanceAttachment[]>([])
 
   useEffect(() => {
@@ -369,6 +369,270 @@ function SquawksTab({ showAdd, setShowAdd, pendingAddFiles, setPendingAddFiles }
                       <button type="button" className="text-xs font-medium text-destructive" onClick={() => handleDelete(s.id)}>Confirm delete</button>
                     ) : (
                       <button type="button" className="text-xs text-muted-foreground hover:text-destructive" onClick={() => setConfirmDeleteId(s.id)}>Delete squawk</button>
+                    )}
+                  </div>
+                </form>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+// ── To-Do (wish list) ───────────────────────────────────────────────────────
+// Non-critical things the partners want done eventually — unlike squawks, they never flag the
+// aircraft or send alerts.
+
+type TodoStatus = 'open' | 'planned' | 'done'
+type TodoPriority = 'high' | 'normal' | 'low'
+const TODO_STATUS_LABEL: Record<TodoStatus, string> = { open: 'Open', planned: 'Planned', done: 'Done' }
+const TODO_PRIORITY_LABEL: Record<TodoPriority, string> = { high: 'High', normal: 'Normal', low: 'Low' }
+const TODO_PRIORITY_STYLES: Record<TodoPriority, string> = {
+  high:   'border-amber-500 bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400',
+  normal: 'border-primary bg-primary/10 text-primary',
+  low:    'border-border bg-muted text-muted-foreground',
+}
+const TODO_ICON_COLOR: Record<TodoPriority, string> = {
+  high: 'text-amber-500', normal: 'text-primary', low: 'text-muted-foreground',
+}
+const fmtCost = (c: string | null) =>
+  c == null ? null : '$' + Number(c).toLocaleString('en-US', { maximumFractionDigits: 0 })
+
+function PillPicker<T extends string>({ options, value, onChange, labels, styles }: {
+  options: T[]; value: T; onChange: (v: T) => void; labels: Record<T, string>; styles?: Record<T, string>
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map(o => (
+        <button key={o} type="button" onClick={() => onChange(o)}
+          className={cn('rounded-full border px-3 py-1.5 text-xs transition-colors',
+            value === o ? (styles?.[o] ?? 'border-primary bg-primary/10 text-primary') + ' font-medium' : 'border-border text-muted-foreground'
+          )}>{labels[o]}</button>
+      ))}
+    </div>
+  )
+}
+
+function TodoTab({ showAdd, setShowAdd }: { showAdd: boolean; setShowAdd: (v: boolean) => void }) {
+  const [items, setItems]       = useState<MaintenanceTodo[]>([])
+  const [selected, setSelected] = useState<TodoStatus[]>(['open', 'planned'])
+  const [loading, setLoading]   = useState(true)
+  const [error, setError]       = useState('')
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [saving, setSaving]     = useState(false)
+  const [attachReloadKey, setAttachReloadKey] = useState(0)
+
+  const [addDesc, setAddDesc]         = useState('')
+  const [addNotes, setAddNotes]       = useState('')
+  const [addPriority, setAddPriority] = useState<TodoPriority>('normal')
+  const [addCost, setAddCost]         = useState('')
+  const [addFiles, setAddFiles]       = useState<File[]>([])
+  const [addError, setAddError]       = useState('')
+  const [addSaving, setAddSaving]     = useState(false)
+
+  const [editDesc, setEditDesc]         = useState('')
+  const [editNotes, setEditNotes]       = useState('')
+  const [editPriority, setEditPriority] = useState<TodoPriority>('normal')
+  const [editStatus, setEditStatus]     = useState<TodoStatus>('open')
+  const [editCost, setEditCost]         = useState('')
+  const [editFiles, setEditFiles]       = useState<File[]>([])
+
+  async function load() {
+    setLoading(true)
+    try { setItems(await api.get<MaintenanceTodo[]>('/todos')) }
+    catch { setError('Failed to load to-do list') }
+    finally { setLoading(false) }
+  }
+  useEffect(() => { load() }, [])
+
+  const filtered = selected.length === 0 ? items : items.filter(t => selected.includes(t.status))
+  const openCost = items.filter(t => t.status !== 'done' && t.est_cost != null)
+    .reduce((sum, t) => sum + Number(t.est_cost), 0)
+
+  function toggleStatus(s: TodoStatus) {
+    setSelected(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s])
+  }
+
+  function startEdit(t: MaintenanceTodo) {
+    setExpandedId(t.id); setConfirmDeleteId(null)
+    setEditDesc(t.description); setEditNotes(t.notes ?? '')
+    setEditPriority(t.priority); setEditStatus(t.status)
+    setEditCost(t.est_cost != null ? String(Number(t.est_cost)) : ''); setEditFiles([])
+  }
+
+  function resetAdd() {
+    setAddDesc(''); setAddNotes(''); setAddPriority('normal'); setAddCost(''); setAddFiles([]); setAddError('')
+  }
+
+  async function handleAdd(e: FormEvent) {
+    e.preventDefault()
+    if (!addDesc.trim()) { setAddError('Description required'); return }
+    setAddSaving(true)
+    try {
+      const t = await api.post<MaintenanceTodo>('/todos', {
+        description: addDesc.trim(), notes: addNotes, priority: addPriority, est_cost: addCost || null,
+      })
+      if (addFiles.length) await Promise.all(addFiles.map(f => uploadAttachment(f, 'todo', t.id)))
+      resetAdd(); setShowAdd(false)
+      await load()
+    } catch { setAddError('Failed to save') }
+    finally { setAddSaving(false) }
+  }
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault()
+    if (!expandedId) return
+    setSaving(true)
+    try {
+      await api.patch(`/todos/${expandedId}`, {
+        description: editDesc, notes: editNotes, priority: editPriority, status: editStatus, est_cost: editCost || null,
+      })
+      if (editFiles.length) {
+        await Promise.all(editFiles.map(f => uploadAttachment(f, 'todo', expandedId)))
+        setEditFiles([]); setAttachReloadKey(k => k + 1)
+      }
+      setExpandedId(null); await load()
+    } catch { setError('Failed to save') }
+    finally { setSaving(false) }
+  }
+
+  async function markDone(t: MaintenanceTodo) {
+    try { await api.patch(`/todos/${t.id}`, { status: 'done' }); await load() }
+    catch { setError('Failed to save') }
+  }
+
+  async function handleDelete(id: string) {
+    try { await api.delete(`/todos/${id}`); setExpandedId(null); setConfirmDeleteId(null); await load() }
+    catch { setError('Failed to delete') }
+  }
+
+  return (
+    <div className="space-y-3 p-4">
+      {error && <p className="text-sm text-destructive">{error}</p>}
+
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex gap-2">
+          {(['open', 'planned', 'done'] as TodoStatus[]).map(s => (
+            <button key={s} onClick={() => toggleStatus(s)}
+              className={cn('rounded-full border px-3 py-1 text-xs transition-colors',
+                selected.includes(s) ? 'border-primary bg-primary/10 text-primary font-medium' : 'border-border text-muted-foreground'
+              )}>
+              {TODO_STATUS_LABEL[s]}
+            </button>
+          ))}
+        </div>
+        {openCost > 0 && (
+          <span className="text-xs text-muted-foreground" title="Sum of estimated costs for items not yet done">
+            Est. {fmtCost(String(openCost))} open
+          </span>
+        )}
+      </div>
+
+      {showAdd && (
+        <form onSubmit={handleAdd} className="rounded-lg border border-primary/40 bg-primary/5 p-3 space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium">New to-do</p>
+            <button type="button" onClick={() => { setShowAdd(false); resetAdd() }}><X className="h-4 w-4 text-muted-foreground" /></button>
+          </div>
+          <FF label="Description">
+            <Input value={addDesc} onChange={e => setAddDesc(e.target.value)} placeholder="What should get done?" required />
+          </FF>
+          <FF label={<>Notes <Opt /></>}>
+            <Textarea value={addNotes} onChange={e => setAddNotes(e.target.value)} placeholder="Details, part numbers, shop quotes…" rows={2} />
+          </FF>
+          <div className="flex flex-wrap gap-4">
+            <FF label="Priority">
+              <PillPicker options={['high', 'normal', 'low'] as TodoPriority[]} value={addPriority} onChange={setAddPriority}
+                labels={TODO_PRIORITY_LABEL} styles={TODO_PRIORITY_STYLES} />
+            </FF>
+            <FF label={<>Est. cost <Opt /></>}>
+              <Input value={addCost} onChange={e => setAddCost(e.target.value)} inputMode="decimal" placeholder="$" className="w-28" />
+            </FF>
+          </div>
+          <AttachButton onFiles={fs => setAddFiles(prev => [...prev, ...fs])} />
+          <StagedFileList files={addFiles} onRemove={i => setAddFiles(prev => prev.filter((_, j) => j !== i))} />
+          {addError && <p className="text-xs text-destructive">{addError}</p>}
+          <Button type="submit" size="sm" className="w-full" disabled={addSaving}>{addSaving ? 'Saving…' : 'Add to-do'}</Button>
+        </form>
+      )}
+
+      {loading ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : filtered.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {items.length === 0 ? 'Nothing on the list yet. Use Add for non-urgent items you want done eventually.' : 'No items match the selected filters'}
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {filtered.map(t => (
+            <li key={t.id} className={cn('rounded-lg border bg-card', t.status === 'done' && 'opacity-70')}>
+              <div className="flex w-full items-start gap-3 p-3">
+                <button type="button" title={t.status === 'done' ? 'Done' : 'Mark done'} disabled={t.status === 'done'}
+                  onClick={() => markDone(t)}
+                  className={cn('mt-0.5 h-4 w-4 shrink-0 rounded border flex items-center justify-center',
+                    t.status === 'done' ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-muted-foreground/50 hover:border-primary')}>
+                  {t.status === 'done' && <span className="text-[10px] leading-none">✓</span>}
+                </button>
+                <button type="button" className="flex flex-1 min-w-0 items-start gap-3 text-left"
+                  onClick={() => expandedId === t.id ? setExpandedId(null) : startEdit(t)}>
+                  <div className="flex-1 min-w-0">
+                    <p className={cn('truncate text-sm', t.status === 'done' && 'line-through')}>{t.description}</p>
+                    {t.notes && <p className="truncate text-xs text-muted-foreground">{t.notes}</p>}
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      <Badge variant="outline" className={cn('text-[10px] px-1.5 py-0', TODO_PRIORITY_STYLES[t.priority])}>
+                        <ListTodo className={cn('mr-0.5 h-3 w-3', TODO_ICON_COLOR[t.priority])} />{TODO_PRIORITY_LABEL[t.priority]}
+                      </Badge>
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">{TODO_STATUS_LABEL[t.status]}</Badge>
+                      {t.est_cost != null && <Badge variant="secondary" className="text-[10px] px-1.5 py-0">{fmtCost(t.est_cost)}</Badge>}
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-right text-[10px] text-muted-foreground">
+                    {new Date(t.completed_at ?? t.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                    <br />{t.created_by_name.split(' ')[0]}
+                  </span>
+                </button>
+              </div>
+
+              {expandedId === t.id && (
+                <form onSubmit={handleSave} className="border-t px-3 pb-3 pt-2 space-y-3">
+                  <FF label="Description">
+                    <Input value={editDesc} onChange={e => setEditDesc(e.target.value)} required />
+                  </FF>
+                  <FF label={<>Notes <Opt /></>}>
+                    <Textarea value={editNotes} onChange={e => setEditNotes(e.target.value)} rows={3} />
+                  </FF>
+                  <div className="flex flex-wrap gap-4">
+                    <FF label="Priority">
+                      <PillPicker options={['high', 'normal', 'low'] as TodoPriority[]} value={editPriority} onChange={setEditPriority}
+                        labels={TODO_PRIORITY_LABEL} styles={TODO_PRIORITY_STYLES} />
+                    </FF>
+                    <FF label={<>Est. cost <Opt /></>}>
+                      <Input value={editCost} onChange={e => setEditCost(e.target.value)} inputMode="decimal" placeholder="$" className="w-28" />
+                    </FF>
+                  </div>
+                  <FF label="Status">
+                    <PillPicker options={['open', 'planned', 'done'] as TodoStatus[]} value={editStatus} onChange={setEditStatus}
+                      labels={TODO_STATUS_LABEL} />
+                  </FF>
+                  <AttachButton onFiles={fs => setEditFiles(prev => [...prev, ...fs])} />
+                  <StagedFileList files={editFiles} onRemove={i => setEditFiles(prev => prev.filter((_, j) => j !== i))} />
+                  <div className="flex gap-2">
+                    <Button type="submit" size="sm" className="flex-1" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setExpandedId(null)}>Cancel</Button>
+                  </div>
+                  <AttachmentStrip parentType="todo" parentId={t.id} reloadKey={attachReloadKey} />
+                  <p className="text-[11px] text-muted-foreground">
+                    Added by {t.created_by_name} on {new Date(t.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                    {t.completed_at && <> · done {new Date(t.completed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</>}
+                  </p>
+                  <div className="border-t pt-2 text-center">
+                    {confirmDeleteId === t.id ? (
+                      <button type="button" className="text-xs font-medium text-destructive" onClick={() => handleDelete(t.id)}>Confirm delete</button>
+                    ) : (
+                      <button type="button" className="text-xs text-muted-foreground hover:text-destructive" onClick={() => setConfirmDeleteId(t.id)}>Delete to-do</button>
                     )}
                   </div>
                 </form>
@@ -1466,6 +1730,7 @@ export function MaintenancePage() {
   const [tab]                                 = useUrlState<Tab>('tab', 'squawks', TABS)
   const [showAddSquawk, setShowAddSquawk]      = useState(false)
   const [showImportLogbook, setShowImportLogbook] = useState(false)
+  const [showAddTodo, setShowAddTodo]          = useState(false)
   const [sqPendingFiles, setSqPendingFiles]    = useState<File[]>([])
 
   useEffect(() => {
@@ -1474,6 +1739,7 @@ export function MaintenancePage() {
     const add = searchParams.get('add')
     if (!add) return
     if (add === 'squawk') setShowAddSquawk(true)
+    if (add === 'todo') setShowAddTodo(true)
     const n = new URLSearchParams(searchParams)
     n.delete('add')
     if (add === 'squawk') n.delete('tab')
@@ -1485,6 +1751,7 @@ export function MaintenancePage() {
     if (t !== tab) setSearchParams(t === 'squawks' ? {} : { tab: t }, { replace: true })
     setShowAddSquawk(false)
     setShowImportLogbook(false)
+    setShowAddTodo(false)
     setSqPendingFiles([])
   }
 
@@ -1533,6 +1800,11 @@ export function MaintenancePage() {
               </Button>
             </div>
           )}
+          {tab === 'todo' && (
+            <Button size="sm" onClick={() => setShowAddTodo(v => !v)}>
+              <Plus className="h-4 w-4" /> Add
+            </Button>
+          )}
           {tab === 'logbook' && (
             <Button size="sm" onClick={() => setShowImportLogbook(v => !v)}>
               <Plus className="h-4 w-4" /> Add
@@ -1559,6 +1831,7 @@ export function MaintenancePage() {
           setPendingAddFiles={setSqPendingFiles}
         />
       )}
+      {tab === 'todo' && <TodoTab showAdd={showAddTodo} setShowAdd={setShowAddTodo} />}
       {tab === 'logbook' && <LogbookTab showImport={showImportLogbook} setShowImport={setShowImportLogbook} />}
       {tab === 'oil' && <OilAnalysis />}
       {tab === 'engine' && <EngineTrends />}

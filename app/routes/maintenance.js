@@ -54,13 +54,13 @@ router.post('/attachments/upload', upload.single('file'), async (req, res) => {
     }
 
     const { parent_type, parent_id } = req.body;
-    if (!['log', 'squawk'].includes(parent_type)) {
-      return res.status(400).json({ error: 'parent_type must be log or squawk' });
+    if (!['log', 'squawk', 'todo'].includes(parent_type)) {
+      return res.status(400).json({ error: 'parent_type must be log, squawk or todo' });
     }
     if (!parent_id) return res.status(400).json({ error: 'parent_id is required' });
 
     // Verify parent belongs to this partnership
-    const table = parent_type === 'log' ? 'maintenance_log' : 'squawks';
+    const table = { log: 'maintenance_log', squawk: 'squawks', todo: 'maintenance_todos' }[parent_type];
     const { rows: [parent] } = await pool.query(
       `SELECT id FROM ${table} WHERE id = $1 AND partnership_id = $2`,
       [parent_id, partnershipId]

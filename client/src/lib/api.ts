@@ -247,6 +247,18 @@ export interface Squawk {
   resolved_at: string | null
 }
 
+export interface MaintenanceTodo {
+  id: string
+  description: string
+  notes: string | null
+  priority: 'high' | 'normal' | 'low'
+  status: 'open' | 'planned' | 'done'
+  est_cost: string | null
+  created_by_name: string
+  created_at: string
+  completed_at: string | null
+}
+
 export interface MaintenanceEntry {
   id: string
   entry_date: string
@@ -288,7 +300,7 @@ export interface MaintenanceRecurring {
 
 export interface MaintenanceAttachment {
   id: string
-  parent_type: 'log' | 'squawk'
+  parent_type: 'log' | 'squawk' | 'todo'
   parent_id: string
   file_key: string
   mime_type: string
