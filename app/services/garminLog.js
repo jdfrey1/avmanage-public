@@ -9,14 +9,15 @@ const path = require('path');
 const SERIES_STEP = 5; // seconds between samples kept for charts
 
 // Bump when the parser's stats change; stored logs with an older version are re-parsed at startup.
-const PARSER_VERSION = 8; // 6: cruise spans and per-metric peak times; 7: peaks only within spans; 8: steady-power misfire check
+const PARSER_VERSION = 9; // 6: cruise spans and per-metric peak times; 7: peaks only within spans; 8: steady-power misfire check; 9: shock cooling only from a hot cylinder, >60°F/min
 
 // Continental IO-550-N (SR22) limits and the cautions we flag below them.
 const LIMITS = {
   chtCaution: 420, chtRedline: 460,      // °F; 420 is the usual longevity ceiling
   oilTempCaution: 225, oilTempRedline: 240, // °F
   oilPressLow: 30, oilPressMin: 10, oilPressHigh: 70, // psi; green arc 30–60
-  shockCoolRate: 50,                     // °F per minute CHT drop
+  shockCoolRate: 60,                     // °F per minute CHT drop (common engine-monitor alarm)
+  shockCoolMinCht: 380,                  // °F; only counts when the cylinder starts this hot
   egtDip: 75,                            // °F single-cylinder EGT drop in 10 s while others hold
   egtDipSustained: 50,                   // °F still down (vs. the other cylinders) 20 s later
   steadyRpm: 60, steadyMap: 0.6, steadyFf: 1.0, // max range over ±20 s to count as steady power
@@ -61,17 +62,19 @@ function findEvents(rows, num, running) {
     }
   }
 
-  // Shock cooling: fastest CHT drop over 60 s on any cylinder.
+  // Shock cooling: fastest CHT drop over 60 s on any cylinder that started hot. A normal power
+  // reduction into a descent on a cold day cools all cylinders ~50°F/min from ~330°F; that isn't
+  // what cracks cylinders — rapidly cooling a hot (380°F+) one is.
   let cool = null;
   for (let i = 0, j = 0; i < running.length; i++) {
     while (j < running.length && running[j].ms - running[i].ms < 60000) j++;
     if (j >= running.length) break;
     for (const c of cyl) {
       const a = num(running[i], `E1 CHT${c}`), b = num(running[j], `E1 CHT${c}`);
-      if (a != null && b != null && a - b > (cool?.value ?? LIMITS.shockCoolRate)) cool = { value: a - b, cyl: c, ms: running[i].ms };
+      if (a != null && b != null && a >= LIMITS.shockCoolMinCht && a - b > (cool?.value ?? LIMITS.shockCoolRate)) cool = { value: a - b, from: a, cyl: c, ms: running[i].ms };
     }
   }
-  if (cool) add('shock_cooling', 'caution', `Shock cooling: CHT #${cool.cyl} fell ${Math.round(cool.value)}°F in a minute`, cool.ms, { cyl: cool.cyl, value: Math.round(cool.value) });
+  if (cool) add('shock_cooling', 'caution', `Shock cooling: CHT #${cool.cyl} fell ${Math.round(cool.value)}°F in a minute from ${Math.round(cool.from)}°F`, cool.ms, { cyl: cool.cyl, value: Math.round(cool.value) });
 
   // Single-cylinder EGT drop while the others hold steady: a possible misfire (plug, ignition
   // lead, injector, valve). Power changes (throttle, prop, mixture) and idle shift EGTs unevenly
