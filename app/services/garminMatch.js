@@ -39,6 +39,7 @@ async function matchUnattached(partnershipId) {
     const flightId = await findFlight(partnershipId, log, log.detached_flight_id);
     if (flightId) { await pool.query('UPDATE garmin_data_logs SET flight_id = $2 WHERE id = $1 AND flight_id IS NULL', [log.id, flightId]); n++; }
   }
+  if (n) require('./flysto').kick();
   return n;
 }
 

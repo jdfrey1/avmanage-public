@@ -98,6 +98,7 @@ export interface GarminLog {
   max_cht: number | null
   max_cht_cyl: number | null
   stats: GarminStats
+  flysto_log_id?: string | null
 }
 export interface GarminTrendPoint extends GarminLog { flight_date: string | null; pilot_name: string | null }
 // Chart data sampled every `step` seconds; t = seconds from t0 (epoch ms). Missing columns are absent.

@@ -187,6 +187,7 @@ router.post('/:id/attach', async (req, res) => {
     const { rowCount } = await pool.query(
       'UPDATE garmin_data_logs SET flight_id = $3 WHERE id = $1 AND partnership_id = $2', [req.params.id, partnership_id, f.id]);
     if (!rowCount) return res.status(404).json({ error: 'Not found' });
+    require('../services/flysto').kick();
     res.json({ ok: true });
   } catch (err) { fail(res, err, 'POST /garmin/:id/attach'); }
 });

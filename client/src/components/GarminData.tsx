@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, Globe, Upload } from 'lucide-react'
+import { Download, ExternalLink, Globe, Upload } from 'lucide-react'
 import { api, type EngineFinding, type Flight, type GarminLog, type GarminSeries, type GarminUploadResult } from '@/lib/api'
 import { Select } from '@/components/ui/select'
 import { LineChart, SERIES_COLORS, timeTicks, type LineSeries } from '@/components/LineChart'
@@ -186,6 +186,12 @@ function LogRow({ log, onChange }: { log: GarminLog; onChange: () => void }) {
         <button type="button" onClick={openEarth} className="inline-flex items-center gap-0.5 text-primary hover:underline" title="Downloads the 3D track (.kml) and opens Google Earth to import it">
           <Globe className="h-3 w-3" /> Google Earth
         </button>
+        {log.flysto_log_id && (
+          <a href={`https://www.flysto.net/logs/${log.flysto_log_id.split(',')[0]}`} target="_blank" rel="noopener noreferrer"
+            className="inline-flex items-center gap-0.5 text-primary hover:underline" title="Flight analysis on FlySto">
+            <ExternalLink className="h-3 w-3" /> FlySto
+          </a>
+        )}
         <a href={`/api/garmin/${log.id}/download`} className="inline-flex items-center gap-0.5 text-muted-foreground hover:text-foreground" title="Download original CSV">
           <Download className="h-3 w-3" />
         </a>

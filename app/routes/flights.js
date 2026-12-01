@@ -120,7 +120,7 @@ router.get('/', async (req, res) => {
             'id', g.id, 'started_at', g.started_at, 'engine_on_at', g.engine_on_at, 'engine_off_at', g.engine_off_at,
             'takeoff_at', g.takeoff_at, 'landing_at', g.landing_at, 'engine_hrs', g.engine_hrs, 'air_hrs', g.air_hrs,
             'fuel_used_gal', g.fuel_used_gal, 'origin', g.origin, 'destination', g.destination,
-            'max_cht', g.max_cht, 'max_cht_cyl', g.max_cht_cyl, 'stats', g.stats
+            'max_cht', g.max_cht, 'max_cht_cyl', g.max_cht_cyl, 'stats', g.stats, 'flysto_log_id', g.flysto_log_id
           ) ORDER BY g.started_at)
           FROM garmin_data_logs g WHERE g.flight_id = f.id
         ), '[]'::json) AS garmin_logs

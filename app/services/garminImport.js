@@ -15,7 +15,7 @@ const UPLOADS_DIR = process.env.UPLOADS_DIR || '/data/uploads';
 // Summary columns returned everywhere (never the bulky series).
 const SUMMARY = `id, flight_id, filename, started_at, ended_at, engine_on_at, engine_off_at, takeoff_at, landing_at,
   engine_hrs::float, air_hrs::float, fuel_used_gal::float, fuel_start_gal::float, fuel_end_gal::float,
-  origin, destination, max_cht::float, max_cht_cyl, stats`;
+  origin, destination, max_cht::float, max_cht_cyl, stats, flysto_log_id`;
 
 async function archiveToDrive(id, name, buffer) {
   if (!(await googleAuth.isConnected())) return;
@@ -83,6 +83,7 @@ async function storeGarminLog({ partnershipId, userId, name, buffer, log, flight
      log.takeoff_at, log.landing_at, log.engine_hrs, log.air_hrs, log.fuel_used_gal, log.fuel_start_gal, log.fuel_end_gal,
      log.origin, log.destination, log.max_cht, log.max_cht_cyl, log.stats, log.series, log.meta, userId]);
   archiveToDrive(row.id, name, buffer); // not awaited: Drive is slow and best-effort
+  if (fid) require('./flysto').kick();
   return { status: fid ? 'attached' : 'unmatched', log: row };
 }
 
