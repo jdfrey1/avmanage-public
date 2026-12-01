@@ -5,6 +5,7 @@ import { BackupPage } from './BackupPage'
 import { ReportsSettings, MyCurrencyAlerts } from './ReportsSettings'
 import { MembersManager } from './MembersManager'
 import { FlightAwareSettings } from './FlightAwareSettings'
+import { FlyStoSettings } from './FlyStoSettings'
 import { useAuth } from '@/context/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,7 +54,7 @@ export function Settings() {
   const [error, setError] = useState('')
 
   // /settings?open=account opens that section (the Dashboard currency card links here)
-  const [openSections, setOpenSections] = useState<Set<string>>(() => new Set<string>(new URLSearchParams(window.location.search).getAll('open').map(o => o === 'notifications' ? 'email' : o)))
+  const [openSections, setOpenSections] = useState<Set<string>>(() => new Set<string>(new URLSearchParams(window.location.search).getAll('open').map(o => o === 'notifications' ? 'email' : o === 'flightaware' ? 'integrations' : o)))
   const toggleSection = (id: string) =>
     setOpenSections(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
@@ -155,6 +156,7 @@ export function Settings() {
     const result = params.get('google_calendar')
     if (result === 'connected' || result === 'error') {
       setGoogleCalendarNotice(result)
+      setOpenSections(prev => new Set(prev).add('integrations'))
       window.history.replaceState({}, '', window.location.pathname)
     }
   }, [])
@@ -468,45 +470,12 @@ export function Settings() {
             </AccordionSection>
           )}
 
-          {/* ── FlightAware ── */}
-          {(user?.role === 'owner' || user?.is_admin) && (
-            <AccordionSection id="flightaware" label="FlightAware" open={openSections.has('flightaware')} onToggle={toggleSection}>
-              <FlightAwareSettings />
-            </AccordionSection>
-          )}
-
-          {/* ── Section 3: Application ── */}
-          <AccordionSection id="application" label="Application" open={openSections.has('application')} onToggle={toggleSection}>
-            {/* Exports */}
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Exports</p>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { label: 'Flights',     path: '/api/export/flights.csv' },
-                  { label: 'Ledger',      path: '/api/export/ledger.csv' },
-                  { label: 'Maintenance', path: '/api/export/maintenance.csv' },
-                  { label: 'Squawks',     path: '/api/export/squawks.csv' },
-                  { label: 'Schedule',    path: '/api/export/schedule.csv' },
-                ].map(({ label, path }) => (
-                  <Button key={label} size="sm" variant="outline" onClick={() => { window.location.href = path }}>
-                    {label}
-                  </Button>
-                ))}
-                <Button size="sm" onClick={() => { window.location.href = '/api/export/all.zip' }}>
-                  All (ZIP)
-                </Button>
-              </div>
-            </div>
-
-            {/* Database Backups — inline */}
-            <div className="border-t pt-4">
-              <BackupPage />
-            </div>
-
+          {/* ── Integrations: Google, FlightAware, FlySto ── */}
+          <AccordionSection id="integrations" label="Integrations" open={openSections.has('integrations')} onToggle={toggleSection}>
             {/* Google Integration (Calendar + Drive + Gmail) */}
-            <div className="border-t pt-4 space-y-2">
+            <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Google Integration
+                Google
               </p>
               {googleCalendarNotice === 'connected' && (
                 <p className="text-xs text-emerald-600 dark:text-emerald-400">Connected! Calendar sync, Drive backups, and email reports are now active.</p>
@@ -562,6 +531,48 @@ export function Settings() {
               )}
             </div>
 
+            {(user?.role === 'owner' || user?.is_admin) && (
+              <div className="border-t pt-4 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">FlightAware</p>
+                <FlightAwareSettings />
+              </div>
+            )}
+
+            {(user?.role === 'owner' || user?.is_admin) && (
+              <div className="border-t pt-4 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">FlySto</p>
+                <FlyStoSettings />
+              </div>
+            )}
+          </AccordionSection>
+
+          {/* ── Section 3: Application ── */}
+          <AccordionSection id="application" label="Application" open={openSections.has('application')} onToggle={toggleSection}>
+            {/* Exports */}
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Exports</p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: 'Flights',     path: '/api/export/flights.csv' },
+                  { label: 'Ledger',      path: '/api/export/ledger.csv' },
+                  { label: 'Maintenance', path: '/api/export/maintenance.csv' },
+                  { label: 'Squawks',     path: '/api/export/squawks.csv' },
+                  { label: 'Schedule',    path: '/api/export/schedule.csv' },
+                ].map(({ label, path }) => (
+                  <Button key={label} size="sm" variant="outline" onClick={() => { window.location.href = path }}>
+                    {label}
+                  </Button>
+                ))}
+                <Button size="sm" onClick={() => { window.location.href = '/api/export/all.zip' }}>
+                  All (ZIP)
+                </Button>
+              </div>
+            </div>
+
+            {/* Database Backups — inline */}
+            <div className="border-t pt-4">
+              <BackupPage />
+            </div>
           </AccordionSection>
         </div>
 
