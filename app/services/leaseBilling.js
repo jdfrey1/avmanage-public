@@ -1,13 +1,14 @@
 const cron = require('node-cron');
 const pool = require('../db');
 const reports = require('./reports');
+const { describeOccurrence } = require('./recurringDescription');
 
 // Automatic ledger entries driven by the lease terms:
 //  - Excess flight hours: once a lessee's counted Flight hours pass their allotment for the
 //    current lease year, ONE debit entry per lease year is kept in sync with
 //    (excess hrs x excess rate). It is created when they first go over, updated as flights are
 //    added/edited/removed, and removed if they drop back under. Nothing is charged before then.
-//  - Monthly rent: due recurring 'monthly_lease' charges are posted on their due date.
+//  - Monthly lease payment: due recurring 'monthly_lease' charges are posted on their due date.
 
 async function syncExcessHours(partnershipId) {
   const { rows: lessees } = await pool.query(
@@ -56,7 +57,7 @@ async function postDueRent() {
             `INSERT INTO financial_ledger
                (partnership_id, created_by, lessee_id, entry_type, direction, amount, effective_date, description)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-            [c.partnership_id, c.created_by, c.lessee_id, c.entry_type, c.direction, c.amount, c.next_due_date, c.description_template]);
+            [c.partnership_id, c.created_by, c.lessee_id, c.entry_type, c.direction, c.amount, c.next_due_date, describeOccurrence(c.description_template, c.next_due_date)]);
           await client.query(
             `UPDATE recurring_charges SET next_due_date = next_due_date + INTERVAL '1 month' WHERE id = $1`, [id]);
           more = true;

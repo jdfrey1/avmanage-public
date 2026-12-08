@@ -1,5 +1,6 @@
 const express = require('express');
 const pool = require('../db');
+const { describeOccurrence } = require('../services/recurringDescription');
 const requireAuth = require('../middleware/requireAuth');
 const reports = require('../services/reports');
 
@@ -71,6 +72,19 @@ async function resolveLesseeId(userId, role, partnershipId, queryParam) {
 // ── static routes first (must come before /:id) ──────────────────────────────
 
 // GET /api/ledger/lessees — list all members in partnership (for switcher)
+// GET /api/ledger/year-end?year=YYYY — the year-end summary (default: this year)
+router.get('/year-end', async (req, res) => {
+  try {
+    const { rows: [m] } = await pool.query('SELECT partnership_id FROM partnership_members WHERE user_id = $1 LIMIT 1', [req.session.userId]);
+    if (!m) return res.status(404).json({ error: 'No partnership found' });
+    const year = /^\d{4}$/.test(String(req.query.year || '')) ? Number(req.query.year) : new Date().getFullYear();
+    res.json(await require('../services/yearEnd').getYearEnd(m.partnership_id, year));
+  } catch (err) {
+    console.error('GET /ledger/year-end error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // GET /api/ledger/cost-analysis?start=YYYY-MM-DD&end=YYYY-MM-DD (default: year to date)
 router.get('/cost-analysis', async (req, res) => {
   try {
@@ -183,7 +197,7 @@ router.post('/recurring/:id/post', async (req, res) => {
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
       RETURNING id
     `, [partnershipId, req.session.userId, charge.lessee_id, charge.entry_type, charge.direction,
-        charge.amount, effectiveDate, charge.description_template]);
+        charge.amount, effectiveDate, describeOccurrence(charge.description_template, effectiveDate)]);
 
     // Advance next_due_date by 1 month
     await pool.query(

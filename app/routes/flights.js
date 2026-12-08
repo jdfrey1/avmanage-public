@@ -106,7 +106,8 @@ router.get('/', async (req, res) => {
         f.id, TO_CHAR(f.flight_date, 'YYYY-MM-DD') AS flight_date,
         f.tach_start, f.tach_end, f.tach_time,
         f.hobbs_start, f.hobbs_end, f.flight_time, f.exclude_from_allotment, f.fuel_gallons, f.tks_gallons, f.oil_added_quarts, f.fuel_added_gallons,
-        f.fuel_standard_met, f.notes, f.route, f.created_at,
+        f.fuel_standard_met, f.notes, f.route, f.created_at, f.fuel_cost, f.fuel_price_per_gal,
+        (SELECT fr.id FROM fuel_receipts fr WHERE fr.flight_id = f.id ORDER BY fr.created_at DESC LIMIT 1) AS fuel_receipt_id,
         f.pilot_id, COALESCE(f.pilot_name, u.name) AS pilot_name, u.name AS member_name, f.pilot_name AS other_pilot, f.ocr_source_image_key,
         COALESCE((
           SELECT json_agg(json_build_object(
@@ -283,7 +284,8 @@ router.get('/:id', async (req, res) => {
         f.id, TO_CHAR(f.flight_date, 'YYYY-MM-DD') AS flight_date,
         f.tach_start, f.tach_end, f.tach_time,
         f.hobbs_start, f.hobbs_end, f.flight_time, f.exclude_from_allotment, f.fuel_gallons, f.tks_gallons, f.oil_added_quarts, f.fuel_added_gallons,
-        f.fuel_standard_met, f.notes, f.route, f.created_at,
+        f.fuel_standard_met, f.notes, f.route, f.created_at, f.fuel_cost, f.fuel_price_per_gal,
+        (SELECT fr.id FROM fuel_receipts fr WHERE fr.flight_id = f.id ORDER BY fr.created_at DESC LIMIT 1) AS fuel_receipt_id,
         f.pilot_id, COALESCE(f.pilot_name, u.name) AS pilot_name, u.name AS member_name, f.pilot_name AS other_pilot, f.ocr_source_image_key
       FROM flights f
       JOIN users u ON u.id = f.pilot_id
@@ -304,7 +306,7 @@ router.patch('/:id', async (req, res) => {
     const partnershipId = await getPartnershipId(req.session.userId);
 
     const { rows: [existing] } = await pool.query(
-      'SELECT id, pilot_id FROM flights WHERE id = $1 AND partnership_id = $2',
+      'SELECT id, pilot_id, tach_start, tach_end, fuel_added_gallons FROM flights WHERE id = $1 AND partnership_id = $2',
       [req.params.id, partnershipId]
     );
     if (!existing) return res.status(404).json({ error: 'Flight not found' });
@@ -319,8 +321,14 @@ router.patch('/:id', async (req, res) => {
       'hobbs_start', 'hobbs_end',
       'fuel_gallons', 'tks_gallons', 'fuel_standard_met',
       'notes', 'route', 'pilot_id', 'pilot_name', 'ocr_source_image_key', 'exclude_from_allotment',
-      'oil_added_quarts', 'fuel_added_gallons',
+      'oil_added_quarts', 'fuel_added_gallons', 'fuel_cost', 'fuel_price_per_gal',
     ];
+    // Fuel cost typed in by hand: blank clears it; $/gal follows from the gallons added.
+    for (const k of ['fuel_cost', 'fuel_price_per_gal']) if (k in req.body && req.body[k] === '') req.body[k] = null;
+    if ('fuel_cost' in req.body && !('fuel_price_per_gal' in req.body)) {
+      const gal = parseFloat(req.body.fuel_added_gallons ?? existing.fuel_added_gallons);
+      req.body.fuel_price_per_gal = req.body.fuel_cost != null && gal > 0 ? +(req.body.fuel_cost / gal).toFixed(3) : null;
+    }
     if ('pilot_name' in req.body) req.body.pilot_name = req.body.pilot_name?.trim() || null;
     const updates = Object.entries(req.body).filter(([k]) => allowed.includes(k));
     if (updates.length === 0) {

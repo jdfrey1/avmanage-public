@@ -296,6 +296,72 @@ function UpdateHistory({ photos, updates, onChanged }: {
   )
 }
 
+interface AvionicsSystem { system: string | null; system_id: string | null; software_version: string | null }
+
+// The integrated system's identity (Garmin Aux → System Status). The chats can answer from it too.
+function SystemCard() {
+  const [sys, setSys] = useState<AvionicsSystem | null>(null)
+  const [edit, setEdit] = useState(false)
+  const [f, setF] = useState({ system: '', system_id: '', software_version: '' })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => { api.get<AvionicsSystem>('/maintenance/databases/system').then(setSys).catch(() => {}) }, [])
+
+  function start() {
+    setF({ system: sys?.system ?? '', system_id: sys?.system_id ?? '', software_version: sys?.software_version ?? '' })
+    setError(''); setEdit(true)
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault(); setSaving(true); setError('')
+    try { setSys(await api.patch<AvionicsSystem>('/maintenance/databases/system', f)); setEdit(false) }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to save') }
+    finally { setSaving(false) }
+  }
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF(p => ({ ...p, [k]: e.target.value }))
+
+  return (
+    <div className="rounded-lg border bg-muted/20 p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium text-muted-foreground">{sys?.system || 'Avionics system'}</p>
+        {!edit && (
+          <button type="button" className="rounded p-1 text-muted-foreground hover:text-foreground" title="Edit" onClick={start}>
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+      {edit ? (
+        <form onSubmit={submit} className="rounded-md border bg-background p-3 space-y-3">
+          <div className="space-y-1.5">
+            <Label className="text-xs">System</Label>
+            <Input value={f.system} onChange={set('system')} placeholder="e.g. Garmin Perspective+" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs">System ID</Label>
+              <Input value={f.system_id} onChange={set('system_id')} className="font-mono" />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Software version</Label>
+              <Input value={f.software_version} onChange={set('software_version')} className="font-mono" />
+            </div>
+          </div>
+          {error && <p className="text-xs text-destructive">{error}</p>}
+          <div className="flex gap-2">
+            <Button type="submit" size="sm" className="flex-1" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => setEdit(false)}>Cancel</Button>
+          </div>
+        </form>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          System ID <span className="font-mono text-foreground select-all">{sys?.system_id ?? '—'}</span>
+          {' · '}Version <span className="font-mono text-foreground select-all">{sys?.software_version ?? '—'}</span>
+        </p>
+      )}
+    </div>
+  )
+}
+
 export function AvionicsDatabases() {
   const [items, setItems] = useState<AvionicsDatabase[]>([])
   const [photos, setPhotos] = useState<AvionicsDatabasePhoto[]>([])
@@ -364,6 +430,8 @@ export function AvionicsDatabases() {
       </div>
 
       {view === 'history' && <UpdateHistory photos={photos} updates={updates} onChanged={load} />}
+
+      <SystemCard />
 
       <div className="rounded-lg border bg-muted/20 p-3 space-y-3">
         <div className="flex items-center justify-between gap-2">

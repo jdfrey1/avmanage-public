@@ -9,10 +9,12 @@ import { cn } from '@/lib/utils'
 import { TYPE_CONFIG } from '@/lib/ledgerTypes'
 import { useUrlState } from '@/lib/navigation'
 import { CostAnalysis } from '@/components/CostAnalysis'
+import { YearEndSummary } from '@/components/YearEndSummary'
+import { FuelView } from '@/components/FuelView'
 
-type View = 'entries' | 'analysis'
-const VIEWS: readonly View[] = ['entries', 'analysis']
-const VIEW_LABELS: Record<View, string> = { entries: 'Entries', analysis: 'Cost Analysis' }
+type View = 'entries' | 'analysis' | 'yearend' | 'fuel'
+const VIEWS: readonly View[] = ['entries', 'analysis', 'yearend', 'fuel']
+const VIEW_LABELS: Record<View, string> = { entries: 'Entries', analysis: 'Cost Analysis', yearend: 'Year-End', fuel: 'Fuel' }
 
 function fmtAmount(amount: string) {
   return parseFloat(amount).toLocaleString('en-US', { minimumFractionDigits: 2 })
@@ -140,6 +142,8 @@ export function Ledger() {
       </div>
 
       {view === 'analysis' && <CostAnalysis />}
+      {view === 'yearend' && <YearEndSummary />}
+      {view === 'fuel' && <FuelView />}
 
       {view === 'entries' && <div className="space-y-4 p-4">
         {/* Lessee switcher */}

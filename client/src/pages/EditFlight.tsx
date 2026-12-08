@@ -31,6 +31,12 @@ export function EditFlight() {
   const [hobbsEnd, setHobbsEnd] = useState('')
   const [fuelGallons, setFuelGallons] = useState('')
   const [fuelAdded, setFuelAdded] = useState('')
+  const [fuelCost, setFuelCost] = useState('')
+  const [loadedFuelCost, setLoadedFuelCost] = useState('')
+  const [fuelReceiptId, setFuelReceiptId] = useState<string | null>(null)
+  const [receiptBusy, setReceiptBusy] = useState(false)
+  const [receiptMsg, setReceiptMsg] = useState('')
+  const receiptInputRef = useRef<HTMLInputElement>(null)
   const [oilAdded, setOilAdded] = useState('')
   const [tksGallons, setTksGallons] = useState('')
   const [excludeFromAllotment, setExcludeFromAllotment] = useState(false)
@@ -62,6 +68,9 @@ export function EditFlight() {
         setHobbsEnd(f.hobbs_end ? parseFloat(f.hobbs_end).toFixed(1) : '')
         setFuelGallons(f.fuel_gallons ? parseFloat(f.fuel_gallons).toFixed(1) : '')
         setFuelAdded(f.fuel_added_gallons ? parseFloat(f.fuel_added_gallons).toFixed(1) : '')
+        const cost = f.fuel_cost ? parseFloat(f.fuel_cost).toFixed(2) : ''
+        setFuelCost(cost); setLoadedFuelCost(cost)
+        setFuelReceiptId(f.fuel_receipt_id ?? null)
         setOilAdded(f.oil_added_quarts ? parseFloat(f.oil_added_quarts).toFixed(1) : '')
         setTksGallons(f.tks_gallons && parseFloat(f.tks_gallons) > 0 ? parseFloat(f.tks_gallons).toFixed(1) : '')
         setNotes(f.notes ?? '')
@@ -127,6 +136,25 @@ export function EditFlight() {
     : null
   const hobbsValid = hobbsTime !== null && parseFloat(hobbsTime) >= 0
 
+  async function handleReceipt(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setReceiptBusy(true); setReceiptMsg('')
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('flight_id', id!)
+      const r = await api.upload<{ id: string; status: string; total: number | null; gallons: number | null }>('/fuel/receipts', fd)
+      setFuelReceiptId(r.id)
+      if (r.total != null) { const c = r.total.toFixed(2); setFuelCost(c); setLoadedFuelCost(c) }
+      if (r.gallons != null && !fuelAdded) setFuelAdded(r.gallons.toFixed(1))
+      setReceiptMsg(r.total != null ? 'Read from receipt' : 'Couldn’t read the amount — enter it above')
+    } catch (err) {
+      setReceiptMsg(err instanceof Error ? err.message : 'Upload failed')
+    } finally { setReceiptBusy(false) }
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setError('')
@@ -145,6 +173,8 @@ export function EditFlight() {
         tks_gallons: tksGallons ? parseFloat(tksGallons) : 0,
         fuel_added_gallons: fuelAdded ? parseFloat(fuelAdded) : null,
         oil_added_quarts: oilAdded ? parseFloat(oilAdded) : null,
+        // Only when changed here, so a receipt's own $/gal isn't recomputed from the gallons added.
+        ...(fuelCost !== loadedFuelCost ? { fuel_cost: fuelCost ? parseFloat(fuelCost) : null } : {}),
         notes: notes || null,
         pilot_id: pilotId || null,
         pilot_name: otherPilot?.trim() || null,
@@ -378,6 +408,24 @@ export function EditFlight() {
             <Input type="number" step="0.5" min="0" value={oilAdded} onChange={e => setOilAdded(e.target.value)} placeholder="0" />
           </Field>
         </div>
+
+        {/* Fuel cost: typed in, or read from a receipt */}
+        <Field label={<>Fuel cost ($) <span className="font-normal text-muted-foreground">(optional)</span></>}>
+          <div className="flex items-center gap-2">
+            <Input type="number" step="0.01" min="0" value={fuelCost} onChange={e => setFuelCost(e.target.value)} placeholder="0.00" className="flex-1" />
+            <Button type="button" variant="outline" size="sm" disabled={receiptBusy} onClick={() => receiptInputRef.current?.click()}>
+              {receiptBusy ? 'Reading…' : fuelReceiptId ? 'Replace receipt' : 'Attach receipt'}
+            </Button>
+            <input ref={receiptInputRef} type="file" accept="application/pdf,image/*" className="hidden" onChange={handleReceipt} />
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {fuelCost && parseFloat(fuelAdded) > 0 && <>${(parseFloat(fuelCost) / parseFloat(fuelAdded)).toFixed(2)}/gal · </>}
+            {fuelReceiptId
+              ? <a href={`/api/fuel/receipts/${fuelReceiptId}/file`} target="_blank" rel="noreferrer" className="text-primary hover:underline">View receipt</a>
+              : 'Or forward the fuel receipt to the shared email and it’s matched to this flight.'}
+            {receiptMsg && <> · {receiptMsg}</>}
+          </p>
+        </Field>
 
         <Field label={<>TKS fluid used <span className="font-normal text-muted-foreground">(optional)</span></>}>
           <Input type="number" step="0.1" min="0" value={tksGallons}

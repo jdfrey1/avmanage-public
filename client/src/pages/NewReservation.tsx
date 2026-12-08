@@ -189,17 +189,12 @@ export function NewReservation() {
 
       {/* Currency / squawk warnings */}
       {(() => {
-        const scheduledDaysOut = isAllDay
-          ? Math.floor((new Date(startDate + 'T12:00:00').getTime() - Date.now()) / 86400000)
-          : Math.floor((new Date(startDt).getTime() - Date.now()) / 86400000)
+        // Currency as of today only — a flight months out shouldn't warn about a lapse that hasn't happened.
         const warnings: string[] = []
         if (currency) {
-          if (!currency.ifr.current || currency.ifr.expiresInDays <= scheduledDaysOut)
-            warnings.push('IFR')
-          if (!currency.dayLanding.current || currency.dayLanding.expiresInDays <= scheduledDaysOut)
-            warnings.push('Day landings')
-          if (!currency.nightLanding.current || currency.nightLanding.expiresInDays <= scheduledDaysOut)
-            warnings.push('Night landings')
+          if (!currency.ifr.current) warnings.push('IFR')
+          if (!currency.dayLanding.current) warnings.push('Day landings')
+          if (!currency.nightLanding.current) warnings.push('Night landings')
           if (currency.medical && !currency.medical.current)
             warnings.push('Medical')
         }
@@ -207,7 +202,7 @@ export function NewReservation() {
           <div className="space-y-1.5 border-b px-4 py-3">
             {warnings.length > 0 && (
               <div className="rounded-md border border-amber-400 bg-amber-50 px-3 py-2 dark:border-amber-600 dark:bg-amber-950/30">
-                <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Not current by flight date: {warnings.join(', ')}</p>
+                <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Not current: {warnings.join(', ')}</p>
               </div>
             )}
             {openSquawks.length > 0 && (

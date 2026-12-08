@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { EngineTrends } from '@/components/EngineTrends'
 import { OilAnalysis } from '@/components/OilAnalysis'
 import { AvionicsDatabases } from '@/components/AvionicsDatabases'
+import { AnnualPlan } from '@/components/AnnualPlan'
 import { Select } from '@/components/ui/select'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useUrlState } from '@/lib/navigation'
@@ -14,9 +15,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
-type Tab = 'squawks' | 'todo' | 'tracking' | 'logbook' | 'oil' | 'engine' | 'databases'
-const TABS: readonly Tab[] = ['squawks', 'todo', 'tracking', 'logbook', 'oil', 'engine', 'databases']
-const TAB_LABELS: Record<Tab, string> = { squawks: 'Squawks', todo: 'To-Do', tracking: 'Tracking', logbook: 'Logbooks', oil: 'Oil', engine: 'Data Logs', databases: 'Databases' }
+type Tab = 'squawks' | 'todo' | 'annual' | 'tracking' | 'logbook' | 'oil' | 'engine' | 'databases'
+const TABS: readonly Tab[] = ['squawks', 'todo', 'annual', 'tracking', 'logbook', 'oil', 'engine', 'databases']
+const TAB_LABELS: Record<Tab, string> = { squawks: 'Squawks', todo: 'To-Do', annual: 'Annual', tracking: 'Tracking', logbook: 'Logbooks', oil: 'Oil', engine: 'Data Logs', databases: 'Databases' }
 type SquawkStatus = 'open' | 'in_progress' | 'resolved'
 type Severity = 'major' | 'minor' | 'note'
 
@@ -1836,6 +1837,7 @@ export function MaintenancePage() {
       {tab === 'oil' && <OilAnalysis />}
       {tab === 'engine' && <EngineTrends />}
       {tab === 'tracking' && <TrackingTab />}
+      {tab === 'annual' && <AnnualPlan />}
       {tab === 'databases' && <AvionicsDatabases />}
     </div>
   )

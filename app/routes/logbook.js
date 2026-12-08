@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const multer = require('multer');
 const Anthropic = require('@anthropic-ai/sdk');
 const pool = require('../db');
+const avionicsSystem = require('../services/avionicsSystem');
 const requireAuth = require('../middleware/requireAuth');
 const { extractAndStore, VALID_CATEGORIES } = require('../services/logbookImport');
 const googleDrive = require('../services/googleDrive');
@@ -268,14 +269,16 @@ router.post('/ask', async (req, res) => {
     // Oil analysis lab reports are part of the engine's maintenance history too.
     const oilSamples = await oilAnalysis.listSamples(partnershipId);
 
-    if (entries.length === 0 && oilSamples.length === 0) {
+    const systemInfo = await avionicsSystem.chatContext(partnershipId);
+
+    if (entries.length === 0 && oilSamples.length === 0 && !systemInfo) {
       return res.json({
         answer: "No logbook entries have been imported yet, so I can't answer questions about the aircraft's maintenance history.",
         citations: [],
       });
     }
 
-    const corpus = buildCorpus(entries) +
+    const corpus = (systemInfo ? `${systemInfo}\n\n---\n\n` : '') + buildCorpus(entries) +
       (oilSamples.length ? `\n\n---\n\nOIL ANALYSIS SAMPLES (lab reports; ppm = parts per million):\n\n${oilAnalysis.chatCorpus(oilSamples)}` : '');
 
     const historyMessages = Array.isArray(history)
@@ -287,7 +290,8 @@ router.post('/ask', async (req, res) => {
 
     const systemPrompt =
       'You are answering questions about an aircraft\'s maintenance history using ONLY the ' +
-      'logbook entries and engine oil analysis lab reports provided below. The logbook entries were ' +
+      'logbook entries and engine oil analysis lab reports provided below, plus the avionics system\'s ' +
+      'System ID and software version as recorded in the app. The logbook entries were ' +
       'OCR-transcribed from scanned paper logbooks and may be incomplete. For oil analysis, compare ' +
       'wear metals per hour on the oil and use the lab\'s comments. Cite the specific entries you used by their ID. If the ' +
       'entries don\'t contain the answer, say so plainly rather than guessing or using outside ' +

@@ -117,23 +117,34 @@ export function Schedule() {
     api.get<PartnershipMember[]>('/schedule/members').then(setMembers).catch(() => {})
   }, [])
 
+  // The calendar and Past list cover the selected month; Upcoming runs from the selected month
+  // (or now, if later) through every future month, so far-off trips show without paging ahead.
+  const [upcoming, setUpcoming] = useState<ScheduleBlock[]>([])
   useEffect(() => {
     setLoading(true)
     setError('')
-    const start = new Date(year, month, 1).toISOString()
+    const monthStart = new Date(year, month, 1)
+    const start = monthStart.toISOString()
     const end   = new Date(year, month + 1, 1).toISOString()
-    api.get<ScheduleBlock[]>(`/schedule?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)
-      .then(setBlocks)
+    const upFrom = new Date(Math.max(monthStart.getTime(), Date.now())).toISOString()
+    Promise.all([
+      api.get<ScheduleBlock[]>(`/schedule?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`),
+      api.get<ScheduleBlock[]>(`/schedule?start=${encodeURIComponent(upFrom)}`),
+    ])
+      .then(([m, u]) => { setBlocks(m); setUpcoming(u) })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
   }, [year, month])
 
   // Upcoming (not yet ended) soonest first; past most recent first.
   const nowMs = Date.now()
-  const upcomingBlocks = blocks.filter(b => new Date(b.end_dt).getTime() > nowMs)
+  const upcomingBlocks = upcoming.filter(b => new Date(b.end_dt).getTime() > nowMs)
     .sort((a, b) => new Date(a.start_dt).getTime() - new Date(b.start_dt).getTime())
   const pastBlocks = blocks.filter(b => new Date(b.end_dt).getTime() <= nowMs)
     .sort((a, b) => new Date(b.start_dt).getTime() - new Date(a.start_dt).getTime())
+  // Month headings in Upcoming once it reaches past the selected month.
+  const monthKey = (iso: string) => { const d = new Date(iso); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}` }
+  const upcomingSpansMonths = new Set(upcomingBlocks.map(b => monthKey(b.start_dt))).size > 1
 
   function prevMonth() {
     setDayPicker(null)
@@ -325,7 +336,7 @@ export function Schedule() {
         {loading && <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p>}
         {error   && <p className="py-10 text-center text-sm text-destructive">{error}</p>}
 
-        {!loading && !error && blocks.length === 0 && (
+        {!loading && !error && blocks.length === 0 && upcomingBlocks.length === 0 && (
           <div className="flex flex-col items-center gap-3 py-14 text-center">
             <CalendarDays className="h-10 w-10 text-muted-foreground/40" />
             <p className="text-sm text-muted-foreground">No reservations this month</p>
@@ -340,9 +351,12 @@ export function Schedule() {
           <div key={g.label} className="mb-4">
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.label}</h2>
             <div className="space-y-2">
-              {g.items.map(b => (
+              {g.items.map((b, i) => (
+                <div key={b.id}>
+                {g.label === 'Upcoming' && upcomingSpansMonths && (i === 0 || monthKey(g.items[i - 1].start_dt) !== monthKey(b.start_dt)) && (
+                  <p className={cn('mb-1.5 text-[11px] font-medium text-muted-foreground', i > 0 && 'mt-3')}>{monthKey(b.start_dt)}</p>
+                )}
                 <div
-                  key={b.id}
                   className={cn('flex cursor-pointer items-start gap-3 rounded-lg border bg-card p-3 hover:bg-accent/40 active:bg-accent/60 transition-colors', unflown(b) && 'border-amber-400 bg-amber-50/60 dark:border-amber-600 dark:bg-amber-950/20')}
                   onClick={() => navigate(`/schedule/${b.id}/edit`)}
                 >
@@ -364,6 +378,7 @@ export function Schedule() {
                   <Badge className={cn('mt-0.5 shrink-0', colorOf(effectivePilotId(b)).pill)}>
                     {displayName(b, members).split(' ')[0]}
                   </Badge>
+                </div>
                 </div>
               ))}
             </div>

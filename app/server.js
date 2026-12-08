@@ -62,6 +62,8 @@ app.use('/api/schedule', scheduleRouter);
 app.use('/api/ledger',       ledgerRouter);
 app.use('/api/squawks',      squawksRouter);
 app.use('/api/todos',         todosRouter);
+app.use('/api/annual',        require('./routes/annual'));
+app.use('/api/fuel',          require('./routes/fuel'));
 app.use('/api/maintenance',  maintenanceRouter);
 app.use('/api/calendar',     calendarRouter);
 app.use('/api/partnership',  partnershipRouter);

@@ -4,6 +4,8 @@ const fs      = require('fs');
 const path    = require('path');
 const crypto  = require('crypto');
 const pool    = require('../db');
+const avionicsSystem = require('../services/avionicsSystem');
+const airworthiness = require('../services/airworthiness');
 const requireAuth = require('../middleware/requireAuth');
 const googleDrive = require('../services/googleDrive');
 const googleAuth = require('../services/googleAuth');
@@ -285,6 +287,18 @@ router.get('/aircraft-status', async (req, res) => {
   }
 });
 
+// Airworthiness summary for the Dashboard card.
+router.get('/airworthiness', async (req, res) => {
+  try {
+    const partnershipId = await getPartnershipId(req.session.userId);
+    res.json(await airworthiness.getAirworthiness(partnershipId));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error('GET /maintenance/airworthiness error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // ── Avionics databases (cycle installed + expiration) ──
 router.get('/databases', async (req, res) => {
   try {
@@ -303,6 +317,27 @@ router.get('/databases', async (req, res) => {
   } catch (err) {
     if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('GET /maintenance/databases error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// The integrated avionics system's name, System ID and software version.
+router.get('/databases/system', async (req, res) => {
+  try {
+    res.json(await avionicsSystem.get(await getPartnershipId(req.session.userId)));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error('GET /maintenance/databases/system error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.patch('/databases/system', async (req, res) => {
+  try {
+    res.json(await avionicsSystem.save(await getPartnershipId(req.session.userId), req.body || {}));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error('PATCH /maintenance/databases/system error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

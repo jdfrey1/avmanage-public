@@ -172,7 +172,7 @@ export function MembersManager() {
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
-        Set each pilot's lease terms (rent, hour allotment, excess rate, start date) and see their Flight-hour usage. The allotment resets on each lease anniversary. Hours flagged "exclude from allotment"
+        Set each pilot's lease terms (monthly lease payment, hour allotment, excess rate, start date) and see their Flight-hour usage. The allotment resets on each lease anniversary. Hours flagged "exclude from allotment"
         (e.g. repositioning flights) are shown separately and don't count.
       </p>
       {error && <p className="text-xs text-destructive">{error}</p>}
@@ -272,7 +272,7 @@ export function MembersManager() {
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div className="space-y-1.5">
-                  <Label>Rent / mo ($)</Label>
+                  <Label>Lease / mo ($)</Label>
                   <Input type="number" min="0" step="0.01" value={terms[m.id]?.rent ?? ''}
                     onChange={e => setTerms(t => ({ ...t, [m.id]: { ...t[m.id], rent: e.target.value } }))} placeholder="2500" />
                 </div>

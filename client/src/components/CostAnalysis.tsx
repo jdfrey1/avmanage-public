@@ -83,12 +83,6 @@ export function CostAnalysis() {
             <Stat value={data.total_hours.toFixed(1)} label="Hours flown" />
             <Stat value={data.total_hours > 0 ? dollars(data.cost_per_hour) : '—'} label="Per hour" />
           </div>
-          {data.first_flight_date && data.first_flight_date > data.start_date && (
-            <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-              Flights are only logged in the app from {fmtDay(data.first_flight_date)}, so hours before then aren't counted
-              and the per-hour cost and shares below are overstated for this period.
-            </p>
-          )}
 
           {data.total_cost === 0 ? (
             <p className="text-sm text-muted-foreground">No aircraft costs in the Ledger for this period.</p>

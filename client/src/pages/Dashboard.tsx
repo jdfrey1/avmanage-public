@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { useAuth } from '@/context/AuthContext'
 import { setPendingPhoto } from '@/lib/pendingPhoto'
 import { DateTile } from '@/components/DateTile'
+import { AirworthinessCard } from '@/components/AirworthinessCard'
 import { useMemberColors } from '@/lib/memberColors'
 import { AircraftStatusBanner, useAircraftStatus } from '@/components/AircraftStatusBanner'
 import { api, type DashboardFinding, type Flight, type ScheduleBlock, type PartnershipMember, type LedgerEntry, type AnnualHoursSummary, type Squawk, type Partnership, type CurrencyStatus, type MaintenanceInterval } from '@/lib/api'
@@ -389,6 +390,8 @@ export function Dashboard() {
           </CardContent>
         </Card>
       )}
+
+      <AirworthinessCard />
 
       {/* Currency */}
       <Card>

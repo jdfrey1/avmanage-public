@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const multer = require('multer');
 const Anthropic = require('@anthropic-ai/sdk');
 const pool = require('../db');
+const avionicsSystem = require('../services/avionicsSystem');
 const requireAuth = require('../middleware/requireAuth');
 const { extractDocumentText } = require('../services/documentText');
 const googleDrive = require('../services/googleDrive');
@@ -216,7 +217,9 @@ router.post('/ask', async (req, res) => {
       pageMatches = rows;
     }
 
-    if (wholeDocs.length === 0 && pageMatches.length === 0) {
+    const systemInfo = await avionicsSystem.chatContext(partnershipId);
+
+    if (wholeDocs.length === 0 && pageMatches.length === 0 && !systemInfo) {
       return res.json({
         answer: "None of the uploaded aircraft documents have searchable text yet, so I can't answer questions about them.",
         citations: [],
@@ -227,6 +230,7 @@ router.post('/ask', async (req, res) => {
       ...wholeDocs.map(d => `DOCUMENT ID:${d.id} | TYPE:${d.doc_type} | TITLE:${d.title}\n${d.extracted_text}`),
       ...pageMatches.map(p => `DOCUMENT ID:${p.document_id} | TYPE:${p.doc_type} | TITLE:${p.title} | PAGE:${p.page_number}\n${p.text}`),
     ];
+    if (systemInfo) corpusParts.unshift(systemInfo);
     const corpus = corpusParts.join('\n\n=====\n\n');
 
     const historyMessages = Array.isArray(history)
@@ -239,7 +243,8 @@ router.post('/ask', async (req, res) => {
     const systemPrompt =
       'You are answering questions about an aircraft using ONLY the reference documents ' +
       'provided below (things like the Weight & Balance data, Pilot Operating Handbook, ' +
-      'Registration, Airworthiness Certificate). Some entries are whole documents; others ' +
+      'Registration, Airworthiness Certificate), plus the avionics system\'s System ID and software ' +
+      'version as recorded in the app (cite no document for those). Some entries are whole documents; others ' +
       'are individual pages from a larger manual and include a PAGE number — when you use ' +
       'one of those, include that page number in your citation. If the documents don\'t ' +
       'contain the answer, say so plainly rather than guessing or using outside knowledge. ' +

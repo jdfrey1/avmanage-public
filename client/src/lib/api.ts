@@ -48,6 +48,9 @@ export interface Flight {
   ocr_source_image_key: string | null
   oil_added_quarts?: string | null
   fuel_added_gallons?: string | null
+  fuel_cost?: string | null
+  fuel_price_per_gal?: string | null
+  fuel_receipt_id?: string | null
   fa_tracks?: FlightAwareTrack[]
   garmin_logs?: GarminLog[]
 }

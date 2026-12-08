@@ -305,6 +305,8 @@ function initCron() {
   const run = async () => {
     await sync().catch(err => console.error('[flightaware] sync failed:', err.message));
     await garminEmail.pollEmails().catch(err => console.error('[garmin-email] poll failed:', err.message));
+    // Fuel receipts forwarded to the same inbox.
+    await require('./fuelReceipts').pollEmails().catch(err => console.error('[fuel-email] poll failed:', err.message));
   };
   setTimeout(run, 30000);
   cron.schedule('*/15 * * * *', run);
