@@ -112,12 +112,13 @@ router.delete('/receipts/:id', handle('DELETE /fuel/receipts', async (req, res) 
 }));
 
 // GET /api/fuel/summary?start=YYYY-MM-DD&end=YYYY-MM-DD — what's known about fuel so far: price
-// paid (from flights with a fuel cost), by airport, and burn per hour from the Garmin data logs.
+// paid (from flights with a fuel cost), by airport, and fuel burned per Hobbs hour, flight hour and
+// nautical mile from the Garmin data logs.
 router.get('/summary', handle('GET /fuel/summary', async (req, res) => {
   const partnershipId = await getPartnershipId(req.session.userId);
   const start = /^\d{4}-\d{2}-\d{2}$/.test(req.query.start || '') ? req.query.start : '1900-01-01';
   const end = /^\d{4}-\d{2}-\d{2}$/.test(req.query.end || '') ? req.query.end : '2999-12-31';
-  const [{ rows: [paid] }, { rows: byAirport }, { rows: [burn] }, { rows: [all] }, { rows: unmatched }, { rows: recent }] = await Promise.all([
+  const [{ rows: [paid] }, { rows: byAirport }, { rows: burned }, { rows: [all] }, { rows: unmatched }, { rows: recent }] = await Promise.all([
     pool.query(`
       SELECT COUNT(*)::int AS flights, COALESCE(SUM(fuel_cost), 0)::float AS cost,
              COALESCE(SUM(fuel_added_gallons) FILTER (WHERE fuel_cost IS NOT NULL), 0)::float AS gallons
@@ -130,13 +131,18 @@ router.get('/summary', handle('GET /fuel/summary', async (req, res) => {
        WHERE r.partnership_id = $1 AND r.status IN ('matched', 'unmatched') AND r.total IS NOT NULL
          AND COALESCE(r.receipt_date, r.created_at::date) BETWEEN $2 AND $3
        GROUP BY 1 ORDER BY fills DESC, airport`, [partnershipId, start, end]),
-    // Burn rate from the engine monitor: fuel used over engine-run hours of attached logs.
+    // Fuel actually burned (Garmin engine-monitor logs) and airborne track distance, per flight.
     pool.query(`
-      SELECT COALESCE(SUM(g.fuel_used_gal), 0)::float AS gal,
-             COALESCE(SUM(EXTRACT(EPOCH FROM (COALESCE(g.engine_off_at, g.ended_at) - COALESCE(g.engine_on_at, g.started_at))) / 3600), 0)::float AS hrs,
-             COUNT(*)::int AS logs
-        FROM garmin_data_logs g JOIN flights f ON f.id = g.flight_id
-       WHERE f.partnership_id = $1 AND g.fuel_used_gal > 0 AND f.flight_date BETWEEN $2 AND $3`, [partnershipId, start, end]),
+      WITH g AS (
+        SELECT flight_id, SUM(fuel_used_gal)::float AS gal,
+               CASE WHEN BOOL_AND(stats ? 'track_nm' AND stats->>'track_nm' IS NOT NULL)
+                    THEN SUM((stats->>'track_nm')::numeric)::float END AS nm
+          FROM garmin_data_logs WHERE flight_id IS NOT NULL AND fuel_used_gal > 0 GROUP BY flight_id)
+      SELECT f.id, TO_CHAR(f.flight_date, 'YYYY-MM-DD') AS flight_date, f.route,
+             f.tach_time::float AS hobbs, f.flight_time::float AS flight_hrs, g.gal, g.nm
+        FROM flights f JOIN g ON g.flight_id = f.id
+       WHERE f.partnership_id = $1 AND f.flight_date BETWEEN $2 AND $3
+       ORDER BY f.flight_date DESC, f.created_at DESC`, [partnershipId, start, end]),
     pool.query(`
       SELECT COALESCE(SUM(fuel_added_gallons), 0)::float AS gallons_added, COALESCE(SUM(flight_time), 0)::float AS hours, COUNT(*)::int AS flights
         FROM flights WHERE partnership_id = $1 AND flight_date BETWEEN $2 AND $3`, [partnershipId, start, end]),
@@ -150,14 +156,40 @@ router.get('/summary', handle('GET /fuel/summary', async (req, res) => {
        ORDER BY f.flight_date DESC, f.created_at DESC`, [partnershipId, start, end]),
   ]);
   const avgPrice = paid.gallons > 0 ? paid.cost / paid.gallons : null;
-  const gph = burn.hrs > 0 ? burn.gal / burn.hrs : null;
+  // Fuel cost is estimated as gallons burned × the average price paid (taxes and fees included):
+  // the period's average, or the all-time average when no receipts fall in the period.
+  let price = avgPrice, priceBasis = 'period';
+  if (price == null) {
+    const { rows: [a] } = await pool.query(
+      `SELECT (SUM(fuel_cost) / NULLIF(SUM(fuel_added_gallons), 0))::float AS p FROM flights
+        WHERE partnership_id = $1 AND fuel_cost IS NOT NULL`, [partnershipId]);
+    price = a.p; priceBasis = 'all-time';
+  }
+  const sum = (rows, k) => rows.reduce((t, r) => t + (r[k] || 0), 0);
+  const div = (a, b) => (b > 0 ? a / b : null);
+  const mul = (a) => (a != null && price != null ? a * price : null);
+  // Each rate only counts flights that have its denominator (Hobbs, flight time, track distance).
+  const having = (k) => burned.filter(r => r[k] > 0);
+  const [wh, wf, wn] = [having('hobbs'), having('flight_hrs'), having('nm')];
+  const t = { gal: sum(burned, 'gal'), hobbs: sum(wh, 'hobbs'), flight_hrs: sum(wf, 'flight_hrs'), nm: sum(wn, 'nm'),
+              hobbs_gal: sum(wh, 'gal'), flight_gal: sum(wf, 'gal'), nm_gal: sum(wn, 'gal') };
+  const economics = {
+    flights: burned.length, price, price_basis: priceBasis,
+    gallons: t.gal, hobbs: t.hobbs, flight_hrs: t.flight_hrs, nm: t.nm,
+    cost: mul(t.gal),
+    gph_hobbs: div(t.hobbs_gal, t.hobbs), gph_flight: div(t.flight_gal, t.flight_hrs), nm_per_gal: div(t.nm, t.nm_gal),
+    per_hobbs: mul(div(t.hobbs_gal, t.hobbs)), per_flight_hr: mul(div(t.flight_gal, t.flight_hrs)), per_nm: mul(div(t.nm_gal, t.nm)),
+  };
+  const byFlight = burned.map(r => ({
+    ...r, cost: mul(r.gal),
+    per_hobbs: mul(div(r.gal, r.hobbs)), per_flight_hr: mul(div(r.gal, r.flight_hrs)), per_nm: mul(div(r.gal, r.nm)),
+  }));
   res.json({
     start, end,
     priced_flights: paid.flights, priced_gallons: paid.gallons, priced_cost: paid.cost,
     avg_price: avgPrice, // what was actually paid per gallon, taxes and fees included
     gallons_added: all.gallons_added, hours: all.hours, flights: all.flights,
-    burn_gph: gph, burn_logs: burn.logs,
-    est_cost_per_hour: gph != null && avgPrice != null ? gph * avgPrice : null,
+    economics, by_flight: byFlight,
     by_airport: byAirport,
     needs_attention: unmatched[0].n,
     fills: recent,

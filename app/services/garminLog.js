@@ -9,7 +9,7 @@ const path = require('path');
 const SERIES_STEP = 5; // seconds between samples kept for charts
 
 // Bump when the parser's stats change; stored logs with an older version are re-parsed at startup.
-const PARSER_VERSION = 9; // 6: cruise spans and per-metric peak times; 7: peaks only within spans; 8: steady-power misfire check; 9: shock cooling only from a hot cylinder, >60°F/min
+const PARSER_VERSION = 10; // 10: airborne track distance (stats.track_nm); 6: cruise spans and per-metric peak times; 7: peaks only within spans; 8: steady-power misfire check; 9: shock cooling only from a hot cylinder, >60°F/min
 
 // Continental IO-550-N (SR22) limits and the cautions we flag below them.
 const LIMITS = {
@@ -272,6 +272,15 @@ function parseGarminLog(text, filename = '') {
     const dt = Math.min(10, (rows[i].ms - rows[i - 1].ms) / 1000);
     fuelUsed += ((num(rows[i], 'E1 FFlow') ?? 0) * dt) / 3600;
   }
+  // Distance flown: great-circle sum over consecutive airborne GPS fixes (taxi excluded).
+  let trackNm = 0;
+  for (let i = 1; i < airborne.length; i++) {
+    const a = airborne[i - 1], b = airborne[i];
+    const la1 = num(a, 'Latitude'), lo1 = num(a, 'Longitude'), la2 = num(b, 'Latitude'), lo2 = num(b, 'Longitude');
+    if (la1 == null || lo1 == null || la2 == null || lo2 == null || b.ms - a.ms > 60000) continue;
+    const r = Math.PI / 180, h = Math.sin((la2 - la1) * r / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin((lo2 - lo1) * r / 2) ** 2;
+    trackNm += 2 * 3440.065 * Math.asin(Math.sqrt(h));
+  }
   const fuelQty = (r) => {
     const l = num(r, 'FQtyL'), rr = num(r, 'FQtyR');
     return l == null && rr == null ? null : (l ?? 0) + (rr ?? 0);
@@ -350,6 +359,7 @@ function parseGarminLog(text, filename = '') {
     max_cht_cyl: hottest == null ? null : hottest + 1,
     stats: {
       v: PARSER_VERSION,
+      track_nm: 'Latitude' in ix ? round(trackNm, 1) : null,
       events: findEvents(rows, num, running),
       cht_max: chtMax, egt_max: egtMax,
       oilt_max: round(maxOf(running, 'E1 OilT'), 0),

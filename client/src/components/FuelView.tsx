@@ -8,13 +8,23 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
 // Ledger → Fuel: what fuel actually costs, built up from receipts forwarded to the shared email (or
-// attached on a flight) and costs typed in on flights. Burn per hour comes from the Garmin data
-// logs. Fuel receipts are information only; they never post to the ledger.
+// attached on a flight) and costs typed in on flights. Fuel burned and distance flown come from the
+// Garmin data logs; cost per Hobbs hour, flight hour and nautical mile is gallons burned × the
+// average price paid. Fuel receipts are information only; they never post to the ledger.
 
 interface Summary {
   priced_flights: number; priced_gallons: number; priced_cost: number; avg_price: number | null
   gallons_added: number; hours: number; flights: number
-  burn_gph: number | null; burn_logs: number; est_cost_per_hour: number | null
+  economics: {
+    flights: number; price: number | null; price_basis: 'period' | 'all-time'
+    gallons: number; hobbs: number; flight_hrs: number; nm: number; cost: number | null
+    gph_hobbs: number | null; gph_flight: number | null; nm_per_gal: number | null
+    per_hobbs: number | null; per_flight_hr: number | null; per_nm: number | null
+  }
+  by_flight: {
+    id: string; flight_date: string; route: string | null; hobbs: number | null; flight_hrs: number | null; gal: number; nm: number | null
+    cost: number | null; per_hobbs: number | null; per_flight_hr: number | null; per_nm: number | null
+  }[]
   by_airport: { airport: string; vendor: string | null; fills: number; gallons: number; avg_price: number | null; last_date: string | null }[]
   needs_attention: number
   fills: { id: string; flight_date: string; route: string | null; gallons: number | null; cost: number | null; price: number | null; receipt_id: string | null }[]
@@ -36,6 +46,8 @@ function rangeQuery(r: Range) {
   return ''
 }
 const money = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const opt = (n: number | null, f: (n: number) => string) => (n != null ? f(n) : '—')
+const fmtShort = (d: string) => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 const fmtDay = (d: string) => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
 function Stat({ value, label, sub }: { value: string; label: string; sub?: string }) {
@@ -123,6 +135,7 @@ export function FuelView() {
 
   if (!summary) return <p className="p-4 text-sm text-muted-foreground">{msg || 'Loading…'}</p>
   const s = summary
+  const e = s.economics
 
   return (
     <div className="space-y-4 p-4">
@@ -143,16 +156,22 @@ export function FuelView() {
       </div>
       {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
 
-      <div className="grid grid-cols-3 gap-2">
-        <Stat value={s.avg_price != null ? money(s.avg_price) : '—'} label="Avg $/gal"
-          sub={s.avg_price != null ? 'incl. taxes & fees' : 'No prices yet'} />
-        <Stat value={s.burn_gph != null ? s.burn_gph.toFixed(1) : '—'} label="Gal / engine hr"
-          sub={s.burn_logs ? `${s.burn_logs} Garmin logs` : undefined} />
-        <Stat value={s.est_cost_per_hour != null ? money(s.est_cost_per_hour) : '—'} label="Fuel $ / hr" sub="burn × avg $/gal" />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat value={opt(s.avg_price, money)} label="Avg $/gal"
+          sub={s.avg_price != null ? 'incl. taxes & fees' : e.price != null ? `none this period · ${money(e.price)} all-time` : 'No prices yet'} />
+        <Stat value={opt(e.per_hobbs, money)} label="Fuel $ / Hobbs hr" sub={opt(e.gph_hobbs, n => `${n.toFixed(1)} gal/hr`)} />
+        <Stat value={opt(e.per_flight_hr, money)} label="Fuel $ / flight hr" sub={opt(e.gph_flight, n => `${n.toFixed(1)} gal/hr`)} />
+        <Stat value={opt(e.nm_per_gal, n => n.toFixed(1))} label="nm / gal" sub="airborne GPS track" />
       </div>
       <p className="text-xs text-muted-foreground">
-        {s.gallons_added.toFixed(1)} gal added over {s.hours.toFixed(1)} flight hrs
-        {s.priced_cost > 0 && <> · {money(s.priced_cost)} spent on {s.priced_gallons.toFixed(1)} priced gal</>}.
+        {e.flights > 0 ? <>
+          {e.gallons.toFixed(1)} gal burned on {e.flights} flight{e.flights === 1 ? '' : 's'} with Garmin logs —
+          {' '}{e.hobbs.toFixed(1)} Hobbs hrs, {e.flight_hrs.toFixed(1)} flight hrs, {Math.round(e.nm).toLocaleString()} nm flown
+          {e.cost != null && e.price != null && <> · ≈ {money(e.cost)} at {money(e.price)}/gal</>}.
+          {' '}Hobbs includes taxi and run-up; distance is the GPS track while airborne.
+        </> : 'No flights with Garmin data logs in this period.'}
+        {' '}{s.gallons_added.toFixed(1)} gal added
+        {s.priced_cost > 0 && <>; {money(s.priced_cost)} spent on {s.priced_gallons.toFixed(1)} priced gal</>}.
         Forward fuel receipts to the shared email, or attach one on a flight; costs can also be typed in on the flight.
       </p>
 
@@ -160,14 +179,48 @@ export function FuelView() {
         <div className="space-y-1.5">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">By airport</h2>
           <table className="w-full text-xs tabular-nums">
-            <thead><tr className="text-muted-foreground"><th className="text-left font-normal">Airport</th><th className="text-right font-normal">Fills</th><th className="text-right font-normal">Gal</th><th className="text-right font-normal">Avg $/gal</th><th className="text-right font-normal">Last</th></tr></thead>
+            <thead><tr className="align-bottom text-[11px] leading-tight text-muted-foreground">
+              <th className="pb-1 text-left font-normal">Airport</th><th className="pb-1 pl-2 text-right font-normal">Fills</th>
+              <th className="pb-1 pl-2 text-right font-normal">Gal</th><th className="pb-1 pl-2 text-right font-normal">Avg<br />$/gal</th>
+              <th className="pb-1 pl-2 text-right font-normal">Last</th>
+            </tr></thead>
             <tbody>{s.by_airport.map(a => (
               <tr key={a.airport} className="border-t">
                 <td className="py-1">{a.airport}{a.vendor && <span className="text-muted-foreground"> · {a.vendor}</span>}</td>
-                <td className="text-right">{a.fills}</td>
-                <td className="text-right">{a.gallons?.toFixed(1) ?? '—'}</td>
-                <td className="text-right">{a.avg_price != null ? money(a.avg_price) : '—'}</td>
-                <td className="text-right">{a.last_date ? fmtDay(a.last_date) : '—'}</td>
+                <td className="pl-2 text-right">{a.fills}</td>
+                <td className="pl-2 text-right">{a.gallons?.toFixed(1) ?? '—'}</td>
+                <td className="pl-2 text-right">{a.avg_price != null ? money(a.avg_price) : '—'}</td>
+                <td className="whitespace-nowrap pl-2 text-right">{a.last_date ? fmtShort(a.last_date) : '—'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+
+      {s.by_flight.length > 0 && (
+        <div className="space-y-1.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">By flight</h2>
+          <table className="w-full table-fixed text-xs tabular-nums">
+            <thead><tr className="align-bottom text-[11px] leading-tight text-muted-foreground">
+              <th className="pb-1 text-left font-normal">Flight</th>
+              <th className="w-11 pb-1 pl-1 text-right font-normal">Gal</th>
+              <th className="w-12 pb-1 pl-1 text-right font-normal">nm/<br />gal</th>
+              <th className="w-14 pb-1 pl-1 text-right font-normal">$/Hobbs<br />hr</th>
+              <th className="w-14 pb-1 pl-1 text-right font-normal">$/flight<br />hr</th>
+            </tr></thead>
+            <tbody>{s.by_flight.map(f => (
+              <tr key={f.id} className="border-t align-middle">
+                <td className="py-1.5 pr-2">
+                  <Link to={`/flights/${f.id}/edit`} className="block truncate hover:underline" title={`${fmtDay(f.flight_date)} · ${f.route ?? ''}`}>{fmtShort(f.flight_date)} · {f.route ?? '—'}</Link>
+                  <span className="block truncate text-[10px] text-muted-foreground">
+                    {opt(f.hobbs, n => `${n.toFixed(1)} Hobbs`)} · {opt(f.flight_hrs, n => `${n.toFixed(1)} flt`)} · {opt(f.nm, n => `${Math.round(n)} nm`)}
+                    {f.cost != null && ` · ≈ ${money(f.cost)}`}
+                  </span>
+                </td>
+                <td className="pl-1 text-right">{f.gal.toFixed(1)}</td>
+                <td className="pl-1 text-right">{f.nm != null && f.gal > 0 ? (f.nm / f.gal).toFixed(1) : '—'}</td>
+                <td className="pl-1 text-right">{opt(f.per_hobbs, n => '$' + Math.round(n))}</td>
+                <td className="pl-1 text-right">{opt(f.per_flight_hr, n => '$' + Math.round(n))}</td>
               </tr>
             ))}</tbody>
           </table>
