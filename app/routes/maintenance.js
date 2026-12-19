@@ -10,6 +10,7 @@ const requireAuth = require('../middleware/requireAuth');
 const googleDrive = require('../services/googleDrive');
 const googleAuth = require('../services/googleAuth');
 const reports = require('../services/reports');
+const databasePhotos = require('../services/databasePhotos');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -303,11 +304,15 @@ router.get('/airworthiness', async (req, res) => {
 router.get('/databases', async (req, res) => {
   try {
     const partnershipId = await getPartnershipId(req.session.userId);
+    await databasePhotos.activateStandby(partnershipId);
+    // A database whose next cycle is already loaded in Standby (taking over by the time the Active
+    // one expires) isn't due for an update.
     const { rows } = await pool.query(`
       SELECT id, name, cycle, to_char(expires_date, 'YYYY-MM-DD') AS expires_date, warn_days, notes,
-             sort_order, updated_at,
+             sort_order, updated_at, standby_cycle, to_char(standby_effective, 'YYYY-MM-DD') AS standby_effective,
              (expires_date - CURRENT_DATE) AS days_until,
              CASE WHEN expires_date IS NULL THEN 'no_expiry'
+                  WHEN standby_cycle IS NOT NULL AND standby_effective <= expires_date THEN 'standby_ready'
                   WHEN expires_date < CURRENT_DATE THEN 'expired'
                   WHEN expires_date - CURRENT_DATE <= warn_days THEN 'due_soon'
                   ELSE 'ok' END AS status
@@ -401,16 +406,7 @@ router.delete('/databases/:id', async (req, res) => {
   }
 });
 
-async function logDatabaseUpdate(db, partnershipId, userId, row, previousCycle, updatedOn, photoId) {
-  await db.query(`
-    INSERT INTO avionics_database_updates
-      (partnership_id, database_id, database_name, previous_cycle, cycle, expires_date, updated_on, photo_id, recorded_by)
-    VALUES ($1,$2,$3,$4,$5,$6,COALESCE($7::date, CURRENT_DATE),$8,$9)`,
-    [partnershipId, row.id, row.name, previousCycle || null, row.cycle, row.expires_date || null,
-     updatedOn || null, photoId || null, userId]);
-}
-
-const DB_PHOTO_DIR = path.join(UPLOADS_DIR, 'maintenance', 'databases');
+const logDatabaseUpdate = databasePhotos.logUpdate;
 
 // POST /api/maintenance/databases/record — a database update session: the new cycle/expiration for
 // each database that changed, all dated updated_on and tied to that day's photo (optional).
@@ -457,7 +453,7 @@ router.get('/databases/history', async (req, res) => {
     const { rows: updates } = await pool.query(`
       SELECT u.id, u.database_id, u.database_name, u.previous_cycle, u.cycle,
              to_char(u.expires_date, 'YYYY-MM-DD') AS expires_date,
-             to_char(u.updated_on, 'YYYY-MM-DD') AS updated_on, u.photo_id,
+             to_char(u.updated_on, 'YYYY-MM-DD') AS updated_on, u.photo_id, u.source,
              us.name AS recorded_by_name
         FROM avionics_database_updates u
         LEFT JOIN users us ON us.id = u.recorded_by
@@ -516,30 +512,16 @@ router.post('/databases/photos', upload.single('file'), async (req, res) => {
   try {
     const partnershipId = await getPartnershipId(req.session.userId);
     if (!req.file) return res.status(400).json({ error: 'file is required' });
-    if (!req.file.mimetype.startsWith('image/')) return res.status(400).json({ error: 'Upload a photo' });
+    if (!req.file.mimetype.startsWith('image/') && !/\.hei[cf]$/i.test(req.file.originalname || ''))
+      return res.status(400).json({ error: 'Upload a photo' });
     const takenDate = req.body.taken_date || null;
     if (takenDate && !/^\d{4}-\d{2}-\d{2}$/.test(takenDate)) return res.status(400).json({ error: 'taken_date must be YYYY-MM-DD' });
 
-    const ext = (path.extname(req.file.originalname || '') || '.jpg').toLowerCase();
-    const storedName = `${crypto.randomUUID()}${ext}`;
-    fs.mkdirSync(DB_PHOTO_DIR, { recursive: true });
-    fs.writeFileSync(path.join(DB_PHOTO_DIR, storedName), req.file.buffer);
-    const { rows: [photo] } = await pool.query(`
-      INSERT INTO avionics_database_photos (partnership_id, filename, file_key, mime_type, taken_date, uploaded_by)
-      VALUES ($1, $2, $3, $4, COALESCE($5::date, CURRENT_DATE), $6)
-      RETURNING id, to_char(taken_date, 'YYYY-MM-DD') AS taken_date`,
-      [partnershipId, req.file.originalname || storedName, path.join('maintenance', 'databases', storedName),
-       req.file.mimetype, takenDate, req.session.userId]);
-
-    // Named by date on Drive so the folder reads as a history.
-    const driveName = `Databases ${photo.taken_date}${ext}`;
-    googleAuth.isConnected().then(async (connected) => {
-      if (!connected) return;
-      await googleDrive.ensureFolderStructure();
-      const driveFileId = await googleDrive.uploadFile('databases', { name: driveName, mimeType: req.file.mimetype, buffer: req.file.buffer });
-      await pool.query('UPDATE avionics_database_photos SET drive_file_id = $1 WHERE id = $2', [driveFileId, photo.id]);
-    }).catch(err => console.error(`Drive sync failed for database photo ${photo.id}:`, err.message));
-
+    const { id, taken_date } = await databasePhotos.storePhoto({
+      partnershipId, userId: req.session.userId, buffer: req.file.buffer,
+      filename: req.file.originalname, mime: req.file.mimetype, takenDate,
+    });
+    const photo = { id, taken_date };
     res.status(201).json(photo);
   } catch (err) {
     if (err.status) return res.status(err.status).json({ error: err.message });

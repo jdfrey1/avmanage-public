@@ -106,9 +106,26 @@ async function getAirworthiness(partnershipId) {
   if (nav) rows.push({
     key: 'navdb', label: 'Nav database', link: '/maintenance?tab=databases',
     state: nav.status === 'ok' || nav.status === 'no_date' ? 'ok' : 'caution',
-    detail: nav.due_date
+    detail: nav.standby_cycle ? `${daysText(nav.days_until)} · cycle ${nav.standby_cycle} loaded for ${fmt(nav.standby_effective)}`
+      : nav.due_date
       ? nav.status === 'overdue' ? `Expired · not legal for IFR GPS · ${fmt(nav.due_date)}` : `${daysText(nav.days_until)} · ${fmt(nav.due_date)}`
       : 'No expiration set',
+  });
+
+  // Jeppesen ChartView charts: not an airworthiness item, but shown here so its expiration is
+  // seen. Colored like the others; it doesn't change the overall status (informational).
+  const { rows: [cv] } = await pool.query(`
+    SELECT cycle, TO_CHAR(expires_date, 'YYYY-MM-DD') AS due_date, (expires_date - CURRENT_DATE) AS days_until, warn_days,
+           CASE WHEN standby_cycle IS NOT NULL AND standby_effective <= expires_date THEN standby_cycle END AS standby_cycle,
+           TO_CHAR(standby_effective, 'YYYY-MM-DD') AS standby_effective
+      FROM avionics_databases WHERE partnership_id = $1 AND name ILIKE '%chartview%'
+     ORDER BY sort_order LIMIT 1`, [partnershipId]);
+  if (cv) rows.push({
+    key: 'charts', label: 'ChartView', link: '/maintenance?tab=databases', informational: true,
+    state: !cv.due_date || cv.standby_cycle || cv.days_until > cv.warn_days ? 'ok' : 'caution',
+    detail: !cv.due_date ? `Cycle ${cv.cycle ?? '—'} · no expiration set`
+      : cv.standby_cycle ? `${daysText(cv.days_until)} · cycle ${cv.standby_cycle} loaded for ${fmt(cv.standby_effective)}`
+      : cv.days_until < 0 ? `Expired · ${fmt(cv.due_date)}` : `${daysText(cv.days_until)} · ${fmt(cv.due_date)}`,
   });
 
   // Everything else on the Tracking list (CAPS, batteries, fire extinguisher…).
@@ -123,7 +140,8 @@ async function getAirworthiness(partnershipId) {
       : `${others.length} tracked · all current`,
   });
 
-  const overall = rows.some(r => r.state === 'grounded') ? 'grounded' : rows.some(r => r.state === 'caution') ? 'caution' : 'ok';
+  const counted = rows.filter(r => !r.informational);
+  const overall = counted.some(r => r.state === 'grounded') ? 'grounded' : counted.some(r => r.state === 'caution') ? 'caution' : 'ok';
   return { overall, current_hours: current, rows };
 }
 

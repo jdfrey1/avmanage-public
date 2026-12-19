@@ -640,7 +640,10 @@ export interface AvionicsDatabase {
   sort_order: number
   updated_at: string
   days_until: number | null
-  status: 'expired' | 'due_soon' | 'ok' | 'no_expiry'
+  // The cycle loaded in Standby and the date it becomes Active (from the Databases page photo).
+  standby_cycle: string | null
+  standby_effective: string | null
+  status: 'expired' | 'due_soon' | 'ok' | 'no_expiry' | 'standby_ready'
 }
 export interface AvionicsDatabasePhoto {
   id: string
@@ -658,6 +661,7 @@ export interface AvionicsDatabaseUpdate {
   updated_on: string
   photo_id: string | null
   recorded_by_name: string | null
+  source: 'manual' | 'photo' | 'standby'
 }
 // A logbook entry recording when a tracked item was last done.
 export interface TrackerLogbookEntry {

@@ -23,7 +23,7 @@ RUN npx tsc -b && npx vite build --outDir /client-dist --emptyOutDir
 # Stage 2 — Production runtime (Express API + served React PWA)
 # ---------------------------------------------------------------------------
 FROM node:20-alpine AS runtime
-RUN apk add --no-cache postgresql-client imagemagick imagemagick-jpeg qpdf
+RUN apk add --no-cache postgresql-client imagemagick imagemagick-jpeg imagemagick-heic imagemagick-webp qpdf
 WORKDIR /usr/src/app
 
 # Install only production API deps first (better layer caching)

@@ -9,8 +9,9 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
 // Maintenance → Databases: the avionics database cycles loaded in the aircraft and when each expires
-// (the "Active" column on the Garmin Aux → Databases page), a photo of that page after each update,
-// and a history of updates — kept here rather than in the aircraft logbooks.
+// (the "Active" column on the Garmin Aux → Databases page), the next cycle loaded in Standby, a photo
+// of that page after each update, and a history of updates — kept here rather than in the aircraft
+// logbooks. A photo of the page emailed to the shared inbox is read and applied automatically.
 
 const fmtDate = (d: string) =>
   new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -20,10 +21,12 @@ const photoUrl = (id: string) => `/api/maintenance/databases/photos/${id}/file`
 const tone = (s: AvionicsDatabase['status']) =>
   s === 'expired' ? 'text-destructive font-medium'
   : s === 'due_soon' ? 'text-amber-600 dark:text-amber-400 font-medium'
+  : s === 'standby_ready' ? 'text-emerald-600 dark:text-emerald-400'
   : 'text-muted-foreground'
 
 function statusLabel(d: AvionicsDatabase) {
   if (d.status === 'no_expiry' || d.days_until == null) return 'no expiration'
+  if (d.status === 'standby_ready') return 'next cycle loaded'
   if (d.status === 'expired') return d.days_until === 0 ? 'expires today' : `expired ${Math.abs(d.days_until)} days ago`
   if (d.days_until === 0) return 'expires today'
   return `${d.days_until} days`
@@ -144,7 +147,7 @@ function RecordUpdateForm({ items, onDone, onCancel }: {
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">Photo of the Databases page</Label>
-          <input ref={fileRef} type="file" accept="image/*" className="hidden"
+          <input ref={fileRef} type="file" accept="image/*,.heic,.heif" className="hidden"
             onChange={e => pickPhoto(e.target.files?.[0] ?? null)} />
           {photo ? (
             <div className="flex h-9 items-center gap-1 rounded-md border px-2 text-xs">
@@ -279,7 +282,8 @@ function UpdateHistory({ photos, updates, onChanged }: {
                           {u.previous_cycle && <span className="font-mono">{u.previous_cycle} → </span>}
                           <span className="font-mono text-foreground">{u.cycle ?? '—'}</span>
                           {u.expires_date && <> · expires {fmtDate(u.expires_date)}</>}
-                          {u.recorded_by_name && <> · {u.recorded_by_name}</>}
+                          {u.source === 'standby' ? <> · Standby became Active</>
+                            : <>{u.recorded_by_name && <> · {u.recorded_by_name}</>}{u.source === 'photo' && <> · read from photo</>}</>}
                         </span>
                         <button type="button" onClick={() => removeUpdate(u)} title="Remove from history"
                           className="text-muted-foreground opacity-60 hover:text-destructive hover:opacity-100"><X className="h-3 w-3" /></button>
@@ -408,9 +412,11 @@ export function AvionicsDatabases() {
 
   // The soonest expiration among databases that expire: that's when the next update is needed.
   const next = items
-    .filter(d => d.expires_date && d.status !== 'expired')
+    .filter(d => d.expires_date && d.status !== 'expired' && d.status !== 'standby_ready')
     .sort((a, b) => a.expires_date!.localeCompare(b.expires_date!))[0]
   const expired = items.filter(d => d.status === 'expired')
+  const standby = items.filter(d => d.standby_cycle && d.standby_effective)
+  const standbyDates = [...new Set(standby.map(d => d.standby_effective!))].sort()
   const latestPhoto = photos[0]
   const lastUpdate = updates[0]
 
@@ -455,6 +461,11 @@ export function AvionicsDatabases() {
               : `Next update needed by ${fmtDate(next!.expires_date!)} (${next!.name})`}
           </p>
         )}
+        {!loading && standby.length > 0 && (
+          <p className="text-xs text-emerald-600 dark:text-emerald-400">
+            Loaded in Standby for {standbyDates.map(fmtDate).join(', ')}: {standby.map(d => d.name).join(', ')}
+          </p>
+        )}
 
         {recording && (
           <RecordUpdateForm items={items} onCancel={() => setRecording(false)}
@@ -490,6 +501,12 @@ export function AvionicsDatabases() {
                   Cycle <span className="font-mono text-foreground">{d.cycle ?? '—'}</span>
                   {' · '}{d.expires_date ? `expires ${fmtDate(d.expires_date)}` : 'does not expire'}
                 </p>
+                {d.standby_cycle && (
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Standby <span className="font-mono text-foreground">{d.standby_cycle}</span>
+                    {d.standby_effective ? ` · becomes Active ${fmtDate(d.standby_effective)}` : ''}
+                  </p>
+                )}
                 {d.notes && <p className="mt-1 text-[11px] text-muted-foreground">{d.notes}</p>}
               </li>
             ))}

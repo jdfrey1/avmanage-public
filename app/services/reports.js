@@ -418,6 +418,9 @@ async function getHourIntervals(partnershipId) {
 // Date-based inspections/expirations (annual, ELT, avionics checks, CAPS repack, registration…).
 // status: overdue | due_soon (within warn_days) | ok | no_date
 async function getInspections(partnershipId) {
+  // A Standby database cycle whose effective date has come is the Active one now.
+  await require('./databasePhotos').activateStandby(partnershipId)
+    .catch(err => console.error('[databases] standby activation failed:', err.message));
   const { rows } = await pool.query(`
     SELECT id, title, notes, interval_months, warn_days,
            TO_CHAR(last_done_date, 'YYYY-MM-DD') AS last_done_date,
@@ -436,13 +439,18 @@ async function getInspections(partnershipId) {
            NULL::int AS interval_months, d.warn_days,
            (SELECT TO_CHAR(MAX(u.updated_on), 'YYYY-MM-DD') FROM avionics_database_updates u WHERE u.database_id = d.id) AS last_done_date,
            TO_CHAR(d.expires_date, 'YYYY-MM-DD') AS due_date,
-           (d.expires_date - CURRENT_DATE) AS days_until
+           (d.expires_date - CURRENT_DATE) AS days_until,
+           CASE WHEN d.standby_cycle IS NOT NULL AND d.standby_effective <= d.expires_date
+                THEN d.standby_cycle END AS standby_cycle,
+           TO_CHAR(d.standby_effective, 'YYYY-MM-DD') AS standby_effective
       FROM avionics_databases d
      WHERE d.partnership_id = $1 AND lower(d.name) = 'navigation'`, [partnershipId]);
   return [...rows, ...nav].map(r => ({
     ...r,
     logbook_entries: links[r.id] ?? [],
-    status: r.due_date == null ? 'no_date' : r.days_until < 0 ? 'overdue' : r.days_until <= r.warn_days ? 'due_soon' : 'ok',
+    // The next Navigation cycle already loaded in Standby takes over before this one expires.
+    status: r.due_date == null || r.standby_cycle ? (r.due_date == null ? 'no_date' : 'ok')
+      : r.days_until < 0 ? 'overdue' : r.days_until <= r.warn_days ? 'due_soon' : 'ok',
   })).sort((a, b) => (a.due_date ?? '9999') < (b.due_date ?? '9999') ? -1 : (a.due_date ?? '9999') > (b.due_date ?? '9999') ? 1 : a.title.localeCompare(b.title));
 }
 
