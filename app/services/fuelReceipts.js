@@ -20,7 +20,8 @@ const DAY = 86400000;
 const PROMPT = `This is a document a pilot sent in, possibly an aviation fuel receipt or invoice.
 If it is a receipt/invoice for aircraft fuel (100LL, avgas, Jet A, UL94…), extract the fuel purchase.
 Respond with ONLY a JSON object, no other text:
-{"is_fuel_receipt": true|false, "date": "YYYY-MM-DD" or null, "airport": "ICAO or FAA identifier if shown, else null",
+{"is_fuel_receipt": true|false, "date": "YYYY-MM-DD" or null,
+ "airport": "ICAO or FAA identifier: as printed, or if none is printed, the identifier of the airport named by the receipt's airport/FBO name and address when you are confident which airport it is (e.g. Phoenix Sky Harbor International, Phoenix AZ → KPHX); else null",
  "vendor": "FBO / seller name or null", "fuel_type": "e.g. 100LL or null", "gallons": number or null,
  "price_per_gal": number or null, "total": number or null (amount charged for the fuel including its taxes/fees)}`;
 

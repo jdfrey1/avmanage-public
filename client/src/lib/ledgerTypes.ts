@@ -25,6 +25,7 @@ export const TYPE_CONFIG: Record<string, LedgerType> = {
   insurance:         { direction: 'debit',  label: 'Insurance',         defaultDesc: 'Insurance', roles: ['owner'] },
   hangar:            { direction: 'debit',  label: 'Hangar',            defaultDesc: 'Hangar' },
   capital:           { direction: 'debit',  label: 'Capital',           defaultDesc: 'Capital improvement', roles: ['owner'] },
+  misc:              { direction: 'debit',  label: 'Miscellaneous',     defaultDesc: 'Miscellaneous' },
   manual_adjustment: { direction: 'debit',  label: 'Manual adjustment', defaultDesc: 'Manual adjustment' },
 }
 

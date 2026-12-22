@@ -284,6 +284,7 @@ const COST_CATEGORIES = {
   hangar: 'Hangar',
   subscriptions: 'Subscriptions',
   capital: 'Capital',
+  misc: 'Miscellaneous',
   one_time_fuel: 'Fuel',
   tks: 'TKS',
   oil: 'Oil',
