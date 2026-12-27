@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, ExternalLink, Globe, Upload } from 'lucide-react'
-import { api, type EngineFinding, type Flight, type GarminLog, type GarminSeries, type GarminUploadResult } from '@/lib/api'
+import { api, logRoute, logVia, type EngineFinding, type Flight, type GarminLog, type GarminSeries, type GarminUploadResult } from '@/lib/api'
 import { Select } from '@/components/ui/select'
 import { LineChart, SERIES_COLORS, timeTicks, type LineSeries } from '@/components/LineChart'
 import { Modal } from '@/components/Modal'
@@ -64,7 +64,7 @@ export function GarminModal({ log, onClose, focus }: { log: GarminLog; onClose: 
   }), [s])
 
   const day = new Date(log.engine_on_at ?? log.started_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-  const title = `${log.origin ?? '?'} → ${log.destination ?? '?'} · ${day}`
+  const title = `${logRoute(log, ' → ')} · ${day}`
   const subtitle = `Garmin data · ${garminSummary([log])}`
   if (err || !s) {
     return <Modal title={title} subtitle={subtitle} onClose={onClose}><p className="text-sm text-muted-foreground">{err || 'Loading…'}</p></Modal>
@@ -178,7 +178,7 @@ function LogRow({ log, onChange }: { log: GarminLog; onChange: () => void }) {
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="tabular-nums">{log.origin ?? '?'} {clock(log.takeoff_at ?? log.engine_on_at)} → {log.destination ?? '?'} {clock(log.landing_at ?? log.engine_off_at)}</span>
+        <span className="tabular-nums">{log.origin ?? '?'} {clock(log.takeoff_at ?? log.engine_on_at)}{logVia(log)} → {log.destination ?? '?'} {clock(log.landing_at ?? log.engine_off_at)}</span>
         <span className="tabular-nums text-muted-foreground">
           {hrs(log.engine_hrs)} engine · {hrs(log.air_hrs)} air · {log.fuel_used_gal?.toFixed(1) ?? '—'} gal
         </span>
@@ -382,7 +382,7 @@ export function UnmatchedGarmin({ flights, reloadKey, onChange }: { flights: Fli
             return (
               <li key={it.id} className="rounded-md bg-muted/30 p-2">
                 <p className="tabular-nums">
-                  {d} · {it.origin ?? '?'} {clock(it.takeoff_at ?? it.engine_on_at)} → {it.destination ?? '?'} {clock(it.landing_at ?? it.engine_off_at)}
+                  {d} · {it.origin ?? '?'} {clock(it.takeoff_at ?? it.engine_on_at)}{logVia(it)} → {it.destination ?? '?'} {clock(it.landing_at ?? it.engine_off_at)}
                   <span className="text-muted-foreground"> · {hrs(it.engine_hrs)} engine, {hrs(it.air_hrs)} air</span>
                 </p>
                 <div className="mt-1.5 flex gap-2">

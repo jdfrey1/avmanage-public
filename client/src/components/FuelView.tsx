@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { FileText, Pencil, Trash2, Upload } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useUrlState } from '@/lib/navigation'
+import { useMemberColors, type MemberColor } from '@/lib/memberColors'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -10,7 +12,8 @@ import { cn } from '@/lib/utils'
 // Ledger → Fuel: what fuel actually costs, built up from receipts forwarded to the shared email (or
 // attached on a flight) and costs typed in on flights. Fuel burned and distance flown come from the
 // Garmin data logs; cost per Hobbs hour, flight hour and nautical mile is gallons burned × the
-// average price paid. Fuel receipts are information only; they never post to the ledger.
+// average price paid. Fuel receipts are information only; they never post to the ledger. Each flight,
+// fuel stop and receipt is tagged with the member the flight is logged under, with totals by pilot.
 
 interface Summary {
   priced_flights: number; priced_gallons: number; priced_cost: number; avg_price: number | null
@@ -22,17 +25,18 @@ interface Summary {
     per_hobbs: number | null; per_flight_hr: number | null; per_nm: number | null
   }
   by_flight: {
-    id: string; flight_date: string; route: string | null; hobbs: number | null; flight_hrs: number | null; gal: number; nm: number | null
+    id: string; flight_date: string; route: string | null; pilot: string | null; pilot_id: string | null; hobbs: number | null; flight_hrs: number | null; gal: number; nm: number | null
     cost: number | null; per_hobbs: number | null; per_flight_hr: number | null; per_nm: number | null
   }[]
+  by_pilot: { pilot: string | null; pilot_id: string | null; flights: number; hobbs: number; gal_burned: number | null; paid: number; avg_price: number | null }[]
   by_airport: { airport: string; vendor: string | null; fills: number; gallons: number; avg_price: number | null; last_date: string | null }[]
   needs_attention: number
-  fills: { id: string; flight_date: string; route: string | null; gallons: number | null; cost: number | null; price: number | null; receipt_id: string | null }[]
+  fills: { id: string; flight_date: string; route: string | null; pilot: string | null; pilot_id: string | null; gallons: number | null; cost: number | null; price: number | null; receipt_id: string | null }[]
 }
 interface Receipt {
   id: string; flight_id: string | null; source: 'email' | 'upload'; filename: string | null; receipt_date: string | null
   airport: string | null; vendor: string | null; gallons: number | null; price_per_gal: number | null; total: number | null
-  status: 'matched' | 'unmatched' | 'error'; detail: string | null; has_file: boolean; flight_date: string | null; route: string | null
+  status: 'matched' | 'unmatched' | 'error'; detail: string | null; has_file: boolean; flight_date: string | null; route: string | null; pilot: string | null; pilot_id: string | null
 }
 
 type Range = 'all' | 'ytd' | '12mo'
@@ -48,6 +52,13 @@ function rangeQuery(r: Range) {
 const money = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const opt = (n: number | null, f: (n: number) => string) => (n != null ? f(n) : '—')
 const fmtShort = (d: string) => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+const firstName = (n: string | null) => n?.split(' ')[0] ?? '—'
+// Long lists show the latest handful and scroll for the rest.
+const SCROLL = 'max-h-60 overflow-y-auto overscroll-contain pr-1'
+// The member's pill, in their color — the same as on Flights and Schedule.
+function PilotTag({ name, color, small }: { name: string | null; color: MemberColor; small?: boolean }) {
+  return name ? <Badge className={cn('shrink-0', small && 'px-1.5 py-0 text-[10px] leading-4', color.pill)}>{firstName(name)}</Badge> : null
+}
 const fmtDay = (d: string) => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
 function Stat({ value, label, sub }: { value: string; label: string; sub?: string }) {
@@ -100,6 +111,7 @@ function ReceiptEditor({ r, fills, onDone }: { r: Receipt; fills: Summary['fills
 }
 
 export function FuelView() {
+  const colorOf = useMemberColors()
   const [range, setRange] = useUrlState<Range>('frange', 'all', RANGES)
   const [summary, setSummary] = useState<Summary | null>(null)
   const [receipts, setReceipts] = useState<Receipt[]>([])
@@ -197,11 +209,38 @@ export function FuelView() {
         </div>
       )}
 
+      {s.by_pilot.length > 0 && (
+        <div className="space-y-1.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">By pilot</h2>
+          <table className="w-full text-xs tabular-nums">
+            <thead><tr className="align-bottom text-[11px] leading-tight text-muted-foreground">
+              <th className="pb-1 text-left font-normal">Pilot</th><th className="pb-1 pl-2 text-right font-normal">Flights</th>
+              <th className="pb-1 pl-2 text-right font-normal">Hobbs</th><th className="pb-1 pl-2 text-right font-normal">Gal<br />used</th>
+              <th className="pb-1 pl-2 text-right font-normal">Total<br />paid</th><th className="pb-1 pl-2 text-right font-normal">Avg<br />$/gal</th>
+            </tr></thead>
+            <tbody>{s.by_pilot.map(p => (
+              <tr key={p.pilot ?? '?'} className="border-t">
+                <td className="py-1"><PilotTag name={p.pilot} color={colorOf(p.pilot_id)} /></td>
+                <td className="pl-2 text-right">{p.flights}</td>
+                <td className="pl-2 text-right">{p.hobbs.toFixed(1)}</td>
+                <td className="pl-2 text-right">{opt(p.gal_burned, n => n.toFixed(1))}</td>
+                <td className="pl-2 text-right">{p.paid > 0 ? money(p.paid) : '—'}</td>
+                <td className="pl-2 text-right">{opt(p.avg_price, money)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <p className="text-[11px] text-muted-foreground">
+            Gallons used are burned in flight (Garmin logs). Total paid and average $/gal are from receipts and costs on each pilot’s flights, taxes and fees included.
+          </p>
+        </div>
+      )}
+
       {s.by_flight.length > 0 && (
         <div className="space-y-1.5">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">By flight</h2>
+          <div className={SCROLL}>
           <table className="w-full table-fixed text-xs tabular-nums">
-            <thead><tr className="align-bottom text-[11px] leading-tight text-muted-foreground">
+            <thead className="sticky top-0 z-10 bg-background"><tr className="align-bottom text-[11px] leading-tight text-muted-foreground">
               <th className="pb-1 text-left font-normal">Flight</th>
               <th className="w-11 pb-1 pl-1 text-right font-normal">Gal</th>
               <th className="w-12 pb-1 pl-1 text-right font-normal">nm/<br />gal</th>
@@ -213,7 +252,7 @@ export function FuelView() {
                 <td className="py-1.5 pr-2">
                   <Link to={`/flights/${f.id}/edit`} className="block truncate hover:underline" title={`${fmtDay(f.flight_date)} · ${f.route ?? ''}`}>{fmtShort(f.flight_date)} · {f.route ?? '—'}</Link>
                   <span className="block truncate text-[10px] text-muted-foreground">
-                    {opt(f.hobbs, n => `${n.toFixed(1)} Hobbs`)} · {opt(f.flight_hrs, n => `${n.toFixed(1)} flt`)} · {opt(f.nm, n => `${Math.round(n)} nm`)}
+                    {f.pilot && <><PilotTag name={f.pilot} color={colorOf(f.pilot_id)} small />{' '}</>}{opt(f.hobbs, n => `${n.toFixed(1)} Hobbs`)} · {opt(f.flight_hrs, n => `${n.toFixed(1)} flt`)} · {opt(f.nm, n => `${Math.round(n)} nm`)}
                     {f.cost != null && ` · ≈ ${money(f.cost)}`}
                   </span>
                 </td>
@@ -224,17 +263,19 @@ export function FuelView() {
               </tr>
             ))}</tbody>
           </table>
+          </div>
         </div>
       )}
 
       <div className="space-y-1.5">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Fuel stops</h2>
         {s.fills.length === 0 ? <p className="text-xs text-muted-foreground">No fuel added on flights in this period.</p> : (
-          <ul className="space-y-1">{s.fills.map(x => (
+          <ul className={cn('space-y-1', SCROLL)}>{s.fills.map(x => (
             <li key={x.id} className="flex items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-xs">
               <Link to={`/flights/${x.id}/edit`} className="min-w-0 flex-1 truncate hover:underline">
                 {fmtDay(x.flight_date)} · {x.route ?? '—'}
               </Link>
+              <PilotTag name={x.pilot} color={colorOf(x.pilot_id)} small />
               <span className="tabular-nums text-muted-foreground">{x.gallons != null ? `${x.gallons} gal` : ''}</span>
               <span className={cn('w-24 text-right tabular-nums', x.cost == null && 'text-muted-foreground')}>
                 {x.cost != null ? <>{money(x.cost)}{x.price != null && <span className="block text-[10px] text-muted-foreground">{money(x.price)}/gal</span>}</> : 'no cost'}
@@ -254,7 +295,7 @@ export function FuelView() {
           <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Receipts{s.needs_attention > 0 && <span className="ml-1 normal-case text-amber-600 dark:text-amber-400">· {s.needs_attention} not matched</span>}
           </h2>
-          <ul className="space-y-1">{receipts.map(r => editId === r.id ? (
+          <ul className={cn('space-y-1', SCROLL)}>{receipts.map(r => editId === r.id ? (
             <li key={r.id}><ReceiptEditor r={r} fills={s.fills} onDone={() => { setEditId(null); load() }} /></li>
           ) : (
             <li key={r.id} className={cn('flex items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-xs', r.status !== 'matched' && 'border-amber-400/60')}>
@@ -268,6 +309,7 @@ export function FuelView() {
                   {r.source === 'email' && ' · emailed'}
                 </span>
               </span>
+              <PilotTag name={r.pilot} color={colorOf(r.pilot_id)} small />
               <span className="text-right tabular-nums">
                 {r.total != null ? money(r.total) : '—'}
                 {r.gallons != null && <span className="block text-[10px] text-muted-foreground">{r.gallons} gal</span>}

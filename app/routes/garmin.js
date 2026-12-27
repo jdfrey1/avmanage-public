@@ -92,7 +92,7 @@ router.get('/findings', async (req, res) => {
     const byId = new Map(runs.map(r => [r.id, r]));
     res.json(findings.map(f => {
       const r = byId.get(f.log_id);
-      return { ...f, run: r ? { started_at: r.started_at, origin: r.origin, destination: r.destination, pilot_name: r.pilot_name } : null };
+      return { ...f, run: r ? { started_at: r.started_at, origin: r.origin, destination: r.destination, stats: { via: r.stats?.via }, pilot_name: r.pilot_name } : null };
     }));
   } catch (err) { fail(res, err, 'GET /garmin/findings'); }
 });

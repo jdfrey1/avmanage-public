@@ -53,7 +53,7 @@ router.post('/receipts', upload.single('file'), handle('POST /fuel/receipts', as
     const { rows: [f] } = await pool.query('SELECT id FROM flights WHERE id = $1 AND partnership_id = $2', [flightId, partnershipId]);
     if (!f) return res.status(404).json({ error: 'Flight not found' });
     // Replacing the flight's receipt: the old one is detached.
-    await pool.query(`UPDATE fuel_receipts SET flight_id = NULL, status = 'unmatched' WHERE flight_id = $1`, [flightId]);
+    await pool.query(`UPDATE fuel_receipts SET flight_id = NULL, status = 'unmatched', auto_match = false WHERE flight_id = $1`, [flightId]);
   }
   const row = await fuel.storeReceipt({
     partnershipId, userId: req.session.userId, source: 'upload',
@@ -92,10 +92,10 @@ router.patch('/receipts/:id', handle('PATCH /fuel/receipts', async (req, res) =>
     if (b.flight_id) {
       const { rows: [f] } = await pool.query('SELECT id FROM flights WHERE id = $1 AND partnership_id = $2', [b.flight_id, partnershipId]);
       if (!f) return res.status(404).json({ error: 'Flight not found' });
-      await pool.query(`UPDATE fuel_receipts SET flight_id = NULL, status = 'unmatched' WHERE flight_id = $1 AND id <> $2`, [b.flight_id, r.id]);
+      await pool.query(`UPDATE fuel_receipts SET flight_id = NULL, status = 'unmatched', auto_match = false WHERE flight_id = $1 AND id <> $2`, [b.flight_id, r.id]);
       await fuel.applyToFlight(cur, b.flight_id);
     } else {
-      await pool.query(`UPDATE fuel_receipts SET flight_id = NULL, status = 'unmatched' WHERE id = $1`, [r.id]);
+      await pool.query(`UPDATE fuel_receipts SET flight_id = NULL, status = 'unmatched', auto_match = false WHERE id = $1`, [r.id]);
     }
   } else if (cur.flight_id && sets.length) {
     await fuel.applyToFlight(cur, cur.flight_id); // corrected amounts follow through to the flight
@@ -118,7 +118,7 @@ router.get('/summary', handle('GET /fuel/summary', async (req, res) => {
   const partnershipId = await getPartnershipId(req.session.userId);
   const start = /^\d{4}-\d{2}-\d{2}$/.test(req.query.start || '') ? req.query.start : '1900-01-01';
   const end = /^\d{4}-\d{2}-\d{2}$/.test(req.query.end || '') ? req.query.end : '2999-12-31';
-  const [{ rows: [paid] }, { rows: byAirport }, { rows: burned }, { rows: [all] }, { rows: unmatched }, { rows: recent }] = await Promise.all([
+  const [{ rows: [paid] }, { rows: byAirport }, { rows: burned }, { rows: [all] }, { rows: unmatched }, { rows: recent }, { rows: byPilot }] = await Promise.all([
     pool.query(`
       SELECT COUNT(*)::int AS flights, COALESCE(SUM(fuel_cost), 0)::float AS cost,
              COALESCE(SUM(fuel_added_gallons) FILTER (WHERE fuel_cost IS NOT NULL), 0)::float AS gallons
@@ -138,9 +138,9 @@ router.get('/summary', handle('GET /fuel/summary', async (req, res) => {
                CASE WHEN BOOL_AND(stats ? 'track_nm' AND stats->>'track_nm' IS NOT NULL)
                     THEN SUM((stats->>'track_nm')::numeric)::float END AS nm
           FROM garmin_data_logs WHERE flight_id IS NOT NULL AND fuel_used_gal > 0 GROUP BY flight_id)
-      SELECT f.id, TO_CHAR(f.flight_date, 'YYYY-MM-DD') AS flight_date, f.route,
+      SELECT f.id, TO_CHAR(f.flight_date, 'YYYY-MM-DD') AS flight_date, f.route, u.name AS pilot, f.pilot_id,
              f.tach_time::float AS hobbs, f.flight_time::float AS flight_hrs, g.gal, g.nm
-        FROM flights f JOIN g ON g.flight_id = f.id
+        FROM flights f JOIN g ON g.flight_id = f.id LEFT JOIN users u ON u.id = f.pilot_id
        WHERE f.partnership_id = $1 AND f.flight_date BETWEEN $2 AND $3
        ORDER BY f.flight_date DESC, f.created_at DESC`, [partnershipId, start, end]),
     pool.query(`
@@ -148,12 +148,25 @@ router.get('/summary', handle('GET /fuel/summary', async (req, res) => {
         FROM flights WHERE partnership_id = $1 AND flight_date BETWEEN $2 AND $3`, [partnershipId, start, end]),
     pool.query(`SELECT COUNT(*)::int AS n FROM fuel_receipts WHERE partnership_id = $1 AND status IN ('unmatched', 'error')`, [partnershipId]),
     pool.query(`
-      SELECT f.id, TO_CHAR(f.flight_date, 'YYYY-MM-DD') AS flight_date, f.route, f.fuel_added_gallons::float AS gallons,
+      SELECT f.id, TO_CHAR(f.flight_date, 'YYYY-MM-DD') AS flight_date, f.route, u.name AS pilot, f.pilot_id, f.fuel_added_gallons::float AS gallons,
              f.fuel_cost::float AS cost, f.fuel_price_per_gal::float AS price,
              (SELECT fr.id FROM fuel_receipts fr WHERE fr.flight_id = f.id LIMIT 1) AS receipt_id
-        FROM flights f
+        FROM flights f LEFT JOIN users u ON u.id = f.pilot_id
        WHERE f.partnership_id = $1 AND f.fuel_added_gallons > 0 AND f.flight_date BETWEEN $2 AND $3
        ORDER BY f.flight_date DESC, f.created_at DESC`, [partnershipId, start, end]),
+    // Fuel by the member each flight is logged under, to understand usage: gallons burned (Garmin
+    // logs), total paid and average price paid per gallon (receipts / costs on flights; taxes and
+    // fees included).
+    pool.query(`
+      WITH g AS (SELECT flight_id, SUM(fuel_used_gal) AS gal FROM garmin_data_logs
+                  WHERE flight_id IS NOT NULL AND fuel_used_gal > 0 GROUP BY flight_id)
+      SELECT u.name AS pilot, f.pilot_id, COUNT(*)::int AS flights, COALESCE(SUM(f.tach_time), 0)::float AS hobbs,
+             SUM(g.gal)::float AS gal_burned,
+             COALESCE(SUM(f.fuel_cost), 0)::float AS paid,
+             (SUM(f.fuel_cost) / NULLIF(SUM(f.fuel_added_gallons) FILTER (WHERE f.fuel_cost IS NOT NULL), 0))::float AS avg_price
+        FROM flights f LEFT JOIN users u ON u.id = f.pilot_id LEFT JOIN g ON g.flight_id = f.id
+       WHERE f.partnership_id = $1 AND f.flight_date BETWEEN $2 AND $3
+       GROUP BY u.name, f.pilot_id ORDER BY u.name`, [partnershipId, start, end]),
   ]);
   const avgPrice = paid.gallons > 0 ? paid.cost / paid.gallons : null;
   // Fuel cost is estimated as gallons burned × the average price paid (taxes and fees included):
@@ -191,6 +204,7 @@ router.get('/summary', handle('GET /fuel/summary', async (req, res) => {
     gallons_added: all.gallons_added, hours: all.hours, flights: all.flights,
     economics, by_flight: byFlight,
     by_airport: byAirport,
+    by_pilot: byPilot,
     needs_attention: unmatched[0].n,
     fills: recent,
   });

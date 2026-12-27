@@ -9,7 +9,7 @@ const path = require('path');
 const SERIES_STEP = 5; // seconds between samples kept for charts
 
 // Bump when the parser's stats change; stored logs with an older version are re-parsed at startup.
-const PARSER_VERSION = 10; // 10: airborne track distance (stats.track_nm); 6: cruise spans and per-metric peak times; 7: peaks only within spans; 8: steady-power misfire check; 9: shock cooling only from a hot cylinder, >60°F/min
+const PARSER_VERSION = 11; // 11: multi-stop Garmin Pilot names (YYYY-MM-DD-A-B-C.csv), stops in stats.via; 10 10: airborne track distance (stats.track_nm); 6: cruise spans and per-metric peak times; 7: peaks only within spans; 8: steady-power misfire check; 9: shock cooling only from a hot cylinder, >60°F/min
 
 // Continental IO-550-N (SR22) limits and the cautions we flag below them.
 const LIMITS = {
@@ -309,11 +309,14 @@ function parseGarminLog(text, filename = '') {
 
   // Airports: departure from the filename (log_YYMMDD_HHMMSS_KPAO.csv), arrival = last
   // 4-letter active waypoint (airports are 4 letters; fixes are 5, VORs 3, runways have digits).
-  // Garmin Pilot exports are named for the route instead: YYYY-MM-DD-FROM-TO.csv (a long log may
-  // come split as …_1.csv, …_2.csv); both airports come from that name.
-  const gp = /^\d{4}-\d{2}-\d{2}-([A-Z0-9]{3,4})-([A-Z0-9]{3,4})(?:_\d+)?(?:\.csv)+$/i.exec(path.basename(filename));
-  const fnAirport = gp ? gp[1].toUpperCase() : /_([A-Z0-9]{3,4})(?:\.csv)+$/i.exec(filename)?.[1]?.toUpperCase() || null;
-  let dest = gp ? gp[2].toUpperCase() : null;
+  // Garmin Pilot exports are named for the route instead: YYYY-MM-DD-FROM-TO.csv, or with stops
+  // YYYY-MM-DD-FROM-VIA-TO.csv (a long log may come split as …_1.csv, …_2.csv); the airports come
+  // from that name, with any stops in between kept as `via`.
+  const gp = /^\d{4}-\d{2}-\d{2}-((?:[A-Z0-9]{3,4}-)+[A-Z0-9]{3,4})(?:_\d+)?(?:\.csv)+$/i.exec(path.basename(filename));
+  const named = gp ? gp[1].toUpperCase().split('-') : null;
+  const fnAirport = named ? named[0] : /_([A-Z0-9]{3,4})(?:\.csv)+$/i.exec(filename)?.[1]?.toUpperCase() || null;
+  let dest = named ? named[named.length - 1] : null;
+  const via = named ? named.slice(1, -1) : [];
   if (!dest && 'AtvWpt' in ix) {
     for (let i = rows.length - 1; i >= 0 && !dest; i--) {
       const w = rows[i].f[ix.AtvWpt];
@@ -360,6 +363,7 @@ function parseGarminLog(text, filename = '') {
     stats: {
       v: PARSER_VERSION,
       track_nm: 'Latitude' in ix ? round(trackNm, 1) : null,
+      ...(via.length ? { via } : {}),
       events: findEvents(rows, num, running),
       cht_max: chtMax, egt_max: egtMax,
       oilt_max: round(maxOf(running, 'E1 OilT'), 0),

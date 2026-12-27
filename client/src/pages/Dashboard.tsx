@@ -11,7 +11,7 @@ import { DateTile } from '@/components/DateTile'
 import { AirworthinessCard } from '@/components/AirworthinessCard'
 import { useMemberColors } from '@/lib/memberColors'
 import { AircraftStatusBanner, useAircraftStatus } from '@/components/AircraftStatusBanner'
-import { api, type DashboardFinding, type Flight, type ScheduleBlock, type PartnershipMember, type LedgerEntry, type AnnualHoursSummary, type Squawk, type Partnership, type CurrencyStatus, type MaintenanceInterval } from '@/lib/api'
+import { api, logRoute, type DashboardFinding, type Flight, type ScheduleBlock, type PartnershipMember, type LedgerEntry, type AnnualHoursSummary, type Squawk, type Partnership, type CurrencyStatus, type MaintenanceInterval } from '@/lib/api'
 
 function formatTime(iso: string) {
   return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -379,7 +379,7 @@ export function Dashboard() {
                     {f.title}
                     {f.run && (
                       <span className="block text-xs text-muted-foreground">
-                        {new Date(f.run.started_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · {f.run.origin ?? '?'}→{f.run.destination ?? '?'}{f.run.pilot_name && ` · ${f.run.pilot_name.split(' ')[0]}`}{f.when && ` · ${f.when}`}
+                        {new Date(f.run.started_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · {logRoute(f.run)}{f.run.pilot_name && ` · ${f.run.pilot_name.split(' ')[0]}`}{f.when && ` · ${f.when}`}
                       </span>
                     )}
                   </span>

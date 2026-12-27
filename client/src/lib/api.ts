@@ -64,6 +64,7 @@ export interface GarminStats {
   cht_max: (number | null)[]; egt_max: (number | null)[]; oilt_max: number | null; oilp_min: number | null; oilp_max: number | null
   alt_max: number | null; gs_max: number | null; tas_max: number | null; volt_min: number | null; cruise: GarminCruise | null
   events?: GarminEvent[]
+  via?: string[] // stops between origin and destination (multi-stop Garmin Pilot exports)
 }
 export interface GarminEvent { type: string; severity: 'warning' | 'caution' | 'info'; msg: string; at: string; cyl?: number; value?: number }
 export interface EngineFinding {
@@ -103,6 +104,11 @@ export interface GarminLog {
   stats: GarminStats
   flysto_log_id?: string | null
 }
+// A log's airports: "KBIV→KLWA→KBIV" (sep between each), with ? for an unknown end.
+export const logRoute = (l: Pick<GarminLog, 'origin' | 'destination'> & { stats?: Partial<GarminStats> | null }, sep = '→') =>
+  [l.origin ?? '?', ...(l.stats?.via ?? []), l.destination ?? '?'].join(sep)
+// Just the stops, for displays that put times next to the ends: " → KLWA".
+export const logVia = (l: { stats?: Partial<GarminStats> | null }) => (l.stats?.via ?? []).map(a => ` → ${a}`).join('')
 export interface GarminTrendPoint extends GarminLog { flight_date: string | null; pilot_name: string | null }
 // Chart data sampled every `step` seconds; t = seconds from t0 (epoch ms). Missing columns are absent.
 export type GarminSeries = { t0: number; step: number; t: number[] } & Partial<Record<string, (number | null)[]>>

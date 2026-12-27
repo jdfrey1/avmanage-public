@@ -96,6 +96,23 @@ async function applyToFlight(receipt, flightId) {
   await pool.query(`UPDATE fuel_receipts SET flight_id = $2, status = 'matched' WHERE id = $1`, [receipt.id, flightId]);
 }
 
+// Unmatched receipts from the last 60 days, tried again: the flight is often logged after the
+// receipt was forwarded. Receipts detached by hand (auto_match false) are skipped.
+async function matchUnmatched(partnershipId) {
+  const { rows } = await pool.query(
+    `SELECT id, TO_CHAR(receipt_date, 'YYYY-MM-DD') AS receipt_date, airport, gallons::float, price_per_gal::float, total::float
+       FROM fuel_receipts
+      WHERE partnership_id = $1 AND status = 'unmatched' AND auto_match AND flight_id IS NULL
+        AND receipt_date >= CURRENT_DATE - 60
+      ORDER BY receipt_date`, [partnershipId]);
+  let matched = 0;
+  for (const r of rows) {
+    const target = await findFlight(partnershipId, r);
+    if (target) { await applyToFlight(r, target); matched++; console.log(`[fuel] receipt ${r.id} matched to flight ${target}`); }
+  }
+  return matched;
+}
+
 const RCOLS = `id, flight_id, source, filename, mime_type, TO_CHAR(receipt_date, 'YYYY-MM-DD') AS receipt_date, airport, vendor,
   gallons::float, price_per_gal::float, total::float, status, detail, created_at, file_key IS NOT NULL AS has_file`;
 
@@ -136,8 +153,8 @@ async function listReceipts(partnershipId) {
     `SELECT r.id, r.flight_id, r.source, r.filename, r.mime_type, TO_CHAR(r.receipt_date, 'YYYY-MM-DD') AS receipt_date,
             r.airport, r.vendor, r.gallons::float, r.price_per_gal::float, r.total::float, r.status, r.detail, r.created_at,
             r.file_key IS NOT NULL AS has_file,
-            TO_CHAR(f.flight_date, 'YYYY-MM-DD') AS flight_date, f.route
-       FROM fuel_receipts r LEFT JOIN flights f ON f.id = r.flight_id
+            TO_CHAR(f.flight_date, 'YYYY-MM-DD') AS flight_date, f.route, u.name AS pilot, f.pilot_id
+       FROM fuel_receipts r LEFT JOIN flights f ON f.id = r.flight_id LEFT JOIN users u ON u.id = f.pilot_id
       WHERE r.partnership_id = $1 AND r.status <> 'not_fuel'
       ORDER BY r.receipt_date DESC NULLS FIRST, r.created_at DESC`, [partnershipId]);
   return rows;
@@ -161,6 +178,7 @@ async function pollEmails(days = 14) {
   if (!process.env.ANTHROPIC_API_KEY || !(await googleAuth.isConnected())) return { skipped: true };
   const { rows: [p] } = await pool.query('SELECT id FROM partnerships LIMIT 1');
   if (!p) return { skipped: true };
+  await matchUnmatched(p.id).catch(err => console.error('[fuel] re-match failed:', err.message));
   const gmail = google.gmail({ version: 'v1', auth: await googleAuth.getAuthorizedOAuth2Client() });
   const { data } = await gmail.users.messages.list({ userId: 'me', q: `${QUERY} newer_than:${days}d`, maxResults: 50 });
   const ids = (data.messages || []).map(m => m.id);
@@ -200,4 +218,4 @@ async function pollEmails(days = 14) {
   return { imported };
 }
 
-module.exports = { normalizeAirport, storeReceipt, listReceipts, applyToFlight, findFlight, pollEmails, RCOLS, UPLOADS_DIR };
+module.exports = { normalizeAirport, storeReceipt, listReceipts, applyToFlight, findFlight, matchUnmatched, pollEmails, RCOLS, UPLOADS_DIR };

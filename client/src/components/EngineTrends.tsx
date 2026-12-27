@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, TrendingUp, Activity, Gauge } from 'lucide-react'
-import { api, type EngineFinding, type EngineTrendsResponse, type GarminTrendPoint } from '@/lib/api'
+import { api, logRoute, type EngineFinding, type EngineTrendsResponse, type GarminTrendPoint } from '@/lib/api'
 import { LineChart, SERIES_COLORS, indexTicks, type LineSeries } from '@/components/LineChart'
 import { GarminModal } from '@/components/GarminData'
 import { cn } from '@/lib/utils'
@@ -67,7 +67,7 @@ function FindingRow({ f, run, open, onChange }: {
           {f.when && <p className={cn('text-xs', addressed ? 'text-muted-foreground' : 'text-foreground/80')}>{f.when}</p>}
           {f.detail && !addressed && <p className="text-xs text-muted-foreground">{f.detail}</p>}
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {K.label}{run && <> · {run.origin ?? '?'}→{run.destination ?? '?'}{run.pilot_name && ` · ${run.pilot_name.split(' ')[0]}`} · </>}
+            {K.label}{run && <> · {logRoute(run)}{run.pilot_name && ` · ${run.pilot_name.split(' ')[0]}`} · </>}
             {run && <button type="button" onClick={() => open(run, f)} className="text-primary hover:underline">{f.moment ? 'show on chart' : 'view flight data'}</button>}
           </p>
           {addressed && (
@@ -272,7 +272,7 @@ export function EngineTrends() {
                   {flaggedAddressed.has(r.id) && <span title="Finding reviewed"><AlertTriangle className="mr-1 inline h-3 w-3 text-muted-foreground" /></span>}
                   {shortDate(r.started_at)}
                 </td>
-                <td className="whitespace-nowrap px-2 py-1.5">{r.origin ?? '?'}→{r.destination ?? '?'}{r.pilot_name && <span className="text-muted-foreground"> · {r.pilot_name.split(' ')[0]}</span>}</td>
+                <td className="whitespace-nowrap px-2 py-1.5">{logRoute(r)}{r.pilot_name && <span className="text-muted-foreground"> · {r.pilot_name.split(' ')[0]}</span>}</td>
                 <td className="px-2 py-1.5 text-right">{r.engine_hrs?.toFixed(1) ?? '—'}</td>
                 <td className="px-2 py-1.5 text-right">{r.fuel_used_gal?.toFixed(1) ?? '—'}</td>
                 <td className="whitespace-nowrap px-2 py-1.5 text-right">{r.max_cht ?? '—'}° #{r.max_cht_cyl ?? '?'}</td>

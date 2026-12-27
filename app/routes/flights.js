@@ -245,6 +245,8 @@ router.post('/', async (req, res) => {
 
     // Garmin logs uploaded before this flight was logged can match it now.
     garminMatch.matchUnattached(partnershipId).catch(err => console.error('Garmin match failed:', err.message));
+    // So can fuel receipts forwarded before it was logged.
+    require('../services/fuelReceipts').matchUnmatched(partnershipId).catch(err => console.error('Fuel receipt match failed:', err.message));
     res.status(201).json(flight);
   } catch (err) {
     if (err.status) return res.status(err.status).json({ error: err.message });
@@ -363,6 +365,9 @@ router.patch('/:id', async (req, res) => {
     if (flight.ocr_source_image_key) archiveFlightPhotoSoon(req.params.id);
     if ('flight_date' in req.body || 'route' in req.body) {
       garminMatch.matchUnattached(partnershipId).catch(err => console.error('Garmin match failed:', err.message));
+    }
+    if ('flight_date' in req.body || 'route' in req.body || 'fuel_added_gallons' in req.body) {
+      require('../services/fuelReceipts').matchUnmatched(partnershipId).catch(err => console.error('Fuel receipt match failed:', err.message));
     }
 
     res.json(flight);
