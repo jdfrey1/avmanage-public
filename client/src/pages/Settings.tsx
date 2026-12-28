@@ -6,6 +6,7 @@ import { ReportsSettings, MyCurrencyAlerts } from './ReportsSettings'
 import { MembersManager } from './MembersManager'
 import { FlightAwareSettings } from './FlightAwareSettings'
 import { FlyStoSettings } from './FlyStoSettings'
+import { SwitcheOnSettings } from './SwitcheOnSettings'
 import { useAuth } from '@/context/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -470,7 +471,7 @@ export function Settings() {
             </AccordionSection>
           )}
 
-          {/* ── Integrations: Google, FlightAware, FlySto ── */}
+          {/* ── Integrations: Google, FlightAware, FlySto, SwitcheOn ── */}
           <AccordionSection id="integrations" label="Integrations" open={openSections.has('integrations')} onToggle={toggleSection}>
             {/* Google Integration (Calendar + Drive + Gmail) */}
             <div className="space-y-2">
@@ -542,6 +543,13 @@ export function Settings() {
               <div className="border-t pt-4 space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">FlySto</p>
                 <FlyStoSettings />
+              </div>
+            )}
+
+            {(user?.role === 'owner' || user?.is_admin) && (
+              <div className="border-t pt-4 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SwitcheOn (hangar heaters)</p>
+                <SwitcheOnSettings />
               </div>
             )}
           </AccordionSection>

@@ -9,6 +9,7 @@ import { useAuth } from '@/context/AuthContext'
 import { setPendingPhoto } from '@/lib/pendingPhoto'
 import { DateTile } from '@/components/DateTile'
 import { AirworthinessCard } from '@/components/AirworthinessCard'
+import { HangarHeater } from '@/components/HangarHeater'
 import { useMemberColors } from '@/lib/memberColors'
 import { AircraftStatusBanner, useAircraftStatus } from '@/components/AircraftStatusBanner'
 import { api, logRoute, type DashboardFinding, type Flight, type ScheduleBlock, type PartnershipMember, type LedgerEntry, type AnnualHoursSummary, type Squawk, type Partnership, type CurrencyStatus, type MaintenanceInterval } from '@/lib/api'
@@ -38,13 +39,6 @@ function squawkVariant(severity: string) {
 function expiryDate(ymd: string | null, withYear = false): string {
   if (!ymd) return ''
   return new Date(ymd + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) })
-}
-
-function timeGreeting() {
-  const h = new Date().getHours()
-  if (h < 12) return 'Good morning'
-  if (h < 17) return 'Good afternoon'
-  return 'Good evening'
 }
 
 const fmtDay = (d: string | null) =>
@@ -150,18 +144,17 @@ export function Dashboard() {
   return (
     <div className="space-y-4 p-4">
       {/* Header */}
-      <div className="pt-2 flex items-start justify-between">
+      <div className="pt-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs text-muted-foreground">{timeGreeting()}{user?.name ? `, ${user.name.split(' ')[0]}` : ''}</p>
           <button
             type="button"
             onClick={() => navigate('/documents')}
             title="View aircraft documents"
             className="flex items-center gap-3 text-left transition-opacity hover:opacity-70"
           >
-            <img src="/branding/mark" alt="" className="h-14 w-auto rounded-lg shadow-sm" />
+            <img src="/branding/mark" alt="" className="h-[4.5rem] w-auto rounded-lg shadow-sm sm:h-24" />
             <div>
-              <h1 className="text-2xl font-semibold tracking-tight">{partnership?.aircraft_tail ?? '—'}</h1>
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{partnership?.aircraft_tail ?? '—'}</h1>
               <p className="text-sm text-muted-foreground">{partnership?.aircraft_make_model ?? ''}</p>
               {partnership?.aircraft_serial && (
                 <p className="text-xs text-muted-foreground">S/N {partnership.aircraft_serial}</p>
@@ -169,6 +162,7 @@ export function Dashboard() {
             </div>
           </button>
         </div>
+        <HangarHeater />
       </div>
 
       {/* Quick actions */}

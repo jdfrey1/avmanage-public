@@ -75,6 +75,7 @@ app.use('/api/documents',    documentsRouter);
 app.use('/api/reports',      reportsRouter);
 app.use('/api/flightaware',  flightawareRouter);
 app.use('/api/flysto',       flystoRouter);
+app.use('/api/switcheon',    require('./routes/switcheon'));
 app.use('/api/garmin',       require('./routes/garmin'));
 app.use('/api/invoices',     invoicesRouter);
 app.use('/api/notifications', require('./routes/notifications'));
@@ -129,6 +130,7 @@ migrate()
       initLeaseBilling();
       initFlightAware();
       require('./services/flysto').start();
+      require('./services/switcheon').start().catch(err => console.error('[switcheon] start failed:', err.message));
       initForeflightEmail();
       initNotifications();
       require('./services/engineAnalysis').reparseStale().catch(err => console.error('[garmin] re-parse failed:', err.message));
