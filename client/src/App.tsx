@@ -23,6 +23,8 @@ const Invoices = lazy(() => import('./pages/Invoices').then(m => ({ default: m.I
 const Setup = lazy(() => import('./pages/Setup').then(m => ({ default: m.Setup })))
 const MaintenancePage = lazy(() => import('./pages/MaintenancePage').then(m => ({ default: m.MaintenancePage })))
 const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.Settings })))
+const HeaterPlan = lazy(() => import('./pages/HeaterPlan').then(m => ({ default: m.HeaterPlan })))
+const HeaterWatch = lazy(() => import('./pages/HeaterWatch').then(m => ({ default: m.HeaterWatch })))
 const Documents = lazy(() => import('./pages/Documents').then(m => ({ default: m.Documents })))
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword').then(m => ({ default: m.ForgotPassword })))
 const ResetPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ default: m.ResetPassword })))
@@ -63,6 +65,8 @@ export default function App() {
 <Route path="invoices" element={<Invoices />} />
 <Route path="invoices/:id" element={<InvoiceDetailPage />} />
 <Route path="settings" element={<Settings />} />
+<Route path="heater/watch/:id" element={<HeaterWatch />} />
+<Route path="heater/:id" element={<HeaterPlan />} />
             </Route>
           </Route>
         </Routes>

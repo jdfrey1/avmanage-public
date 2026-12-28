@@ -7,6 +7,7 @@ import { MembersManager } from './MembersManager'
 import { FlightAwareSettings } from './FlightAwareSettings'
 import { FlyStoSettings } from './FlyStoSettings'
 import { SwitcheOnSettings } from './SwitcheOnSettings'
+import { HeaterReminders } from '@/components/HeaterReminders'
 import { useAuth } from '@/context/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -552,6 +553,11 @@ export function Settings() {
                 <SwitcheOnSettings />
               </div>
             )}
+
+            <div className="border-t pt-4 space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Heater reminders</p>
+              <HeaterReminders canEdit={user?.role === 'owner' || !!user?.is_admin} />
+            </div>
           </AccordionSection>
 
           {/* ── Section 3: Application ── */}

@@ -9,7 +9,7 @@ import { useAuth } from '@/context/AuthContext'
 import { setPendingPhoto } from '@/lib/pendingPhoto'
 import { DateTile } from '@/components/DateTile'
 import { AirworthinessCard } from '@/components/AirworthinessCard'
-import { HangarHeater } from '@/components/HangarHeater'
+import { HangarHeater, HeaterQuestion } from '@/components/HangarHeater'
 import { useMemberColors } from '@/lib/memberColors'
 import { AircraftStatusBanner, useAircraftStatus } from '@/components/AircraftStatusBanner'
 import { api, logRoute, type DashboardFinding, type Flight, type ScheduleBlock, type PartnershipMember, type LedgerEntry, type AnnualHoursSummary, type Squawk, type Partnership, type CurrencyStatus, type MaintenanceInterval } from '@/lib/api'
@@ -164,6 +164,8 @@ export function Dashboard() {
         </div>
         <HangarHeater />
       </div>
+
+      <HeaterQuestion />
 
       {/* Quick actions */}
       <div className="grid grid-cols-5 gap-2">

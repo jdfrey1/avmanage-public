@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { Suspense, useEffect } from 'react'
 import { Outlet, useNavigate } from 'react-router-dom'
 import { Sun, Moon, Monitor, LogOut, Settings } from 'lucide-react'
 import { BottomNav } from './BottomNav'
@@ -14,6 +14,31 @@ export function Layout() {
   const { logout } = useAuth()
   const navigate = useNavigate()
   const ThemeIcon = THEME_ICON[theme]
+
+  // A tapped notification (service worker) says which page to open.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type !== 'open' || typeof e.data.url !== 'string') return
+      const u = new URL(e.data.url, window.location.origin)
+      if (u.origin === window.location.origin) navigate(u.pathname + u.search)
+    }
+    navigator.serviceWorker.addEventListener('message', onMsg)
+    // …or left the page in the cache (when iOS opened the app at its start page instead).
+    const pending = async () => {
+      try {
+        const c = await caches.open('avm-pending')
+        const r = await c.match('/__pending-open')
+        if (!r) return
+        await c.delete('/__pending-open')
+        onMsg(new MessageEvent('message', { data: { type: 'open', url: await r.text() } }))
+      } catch { /* no cache access */ }
+    }
+    pending()
+    const onVis = () => { if (document.visibilityState === 'visible') pending() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => { navigator.serviceWorker.removeEventListener('message', onMsg); document.removeEventListener('visibilitychange', onVis) }
+  }, [navigate])
 
   async function handleLogout() {
     await logout()

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Thermometer } from 'lucide-react'
+import { Flame, Thermometer } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
+import { useNavigate } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Modal } from '@/components/Modal'
@@ -35,11 +37,23 @@ function Toggle({ on, waiting, disabled, onClick, label }: { on: boolean; waitin
   )
 }
 
+interface HeatPlan { id: string; status: string; on_at: string | null; off_at: string | null; suggested_at: string; name: string; user_id: string; reservation_start: string }
+interface HeatWatch { id: string; channel: number; channel_name: string | null; off_at: string; keep_on: boolean }
+const fmtClock = (d: string) => new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+
 export function HangarHeater() {
+  const navigate = useNavigate()
+  const { user } = useAuth()
   const [status, setStatus] = useState<SwitcheOnStatus | null>(null)
   const [busy, setBusy] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
+  const [plans, setPlans] = useState<HeatPlan[]>([])
+  useEffect(() => { api.get<HeatPlan[]>('/heater/plans').then(setPlans).catch(() => {}) }, [status])
+  const plan = plans.find(p => p.status === 'on') ?? plans.find(p => p.status === 'scheduled')
+  const [watches, setWatches] = useState<HeatWatch[]>([])
+  useEffect(() => { api.get<HeatWatch[]>('/heater/watches').then(setWatches).catch(() => {}) }, [status])
+  const notSet = plans.find(p => (p.status === 'declined' || p.status === 'cancelled') && p.user_id === user?.id)  // mine, said no
 
   const load = () => api.get<SwitcheOnStatus>('/switcheon/status').then(setStatus).catch(() => {})
   const box = status?.boxes[0]
@@ -63,8 +77,27 @@ export function HangarHeater() {
     finally { setBusy(null) }
   }
 
+  // When each output that's on turns off by itself: a pre-flight plan (the engine heater), a
+  // safety-shutoff watch, or nothing.
+  const autoOff = new Map<number, { text: string; href: string | null }>()
+  for (const c of box.channels) if (c.on) autoOff.set(c.channel, { text: 'no auto-off · set one', href: `start:${c.channel}` })
+  for (const w of watches) autoOff.set(w.channel, { text: w.keep_on ? 'no auto-off (kept on)' : `auto-off ${fmtClock(w.off_at)}`, href: `/heater/watch/${w.id}` })
+  const planOn = plans.find(p => p.status === 'on')
+  const engine = box.channels.find(c => /engine/i.test(c.name || '')) ?? box.channels[0]
+  if (planOn?.off_at && engine) autoOff.set(engine.channel, { text: `auto-off ${fmtClock(planOn.off_at)}`, href: `/heater/${planOn.id}` })
+
+  // "set one": start the safety shutoff for a heater that's on without one, then show it.
+  async function openAutoOff(href: string) {
+    if (!href.startsWith('start:')) return navigate(href)
+    setError('')
+    try {
+      const w = await api.post<{ id: string }>('/heater/watches', { channel: Number(href.slice(6)) })
+      navigate(`/heater/watch/${w.id}`)
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not set the auto-off') }
+  }
+
   const list = (big = false) => (
-    <ChannelList channels={box.channels} busy={busy} onFlip={flip} big={big} />
+    <ChannelList channels={box.channels} busy={busy} onFlip={flip} big={big} autoOff={autoOff} onOpen={openAutoOff} />
   )
 
   return (
@@ -84,6 +117,18 @@ export function HangarHeater() {
       <p className={cn('mt-1 text-[10px]', box.online ? 'text-muted-foreground' : 'text-destructive')}>
         {box.online ? `Checked in ${ago(box.last_checkin) ?? 'recently'}` : 'Box offline — changes apply when it reconnects'}
       </p>
+      {!plan && notSet && (
+        <button type="button" onClick={e => { e.stopPropagation(); navigate(`/heater/${notSet.id}`) }}
+          className="mt-1 block text-left text-[10px] text-muted-foreground underline-offset-2 hover:underline">
+          Preheat not scheduled for your {fmtClock(notSet.reservation_start)} flight
+        </button>
+      )}
+      {plan?.status === 'scheduled' && (
+        <button type="button" onClick={e => { e.stopPropagation(); navigate(`/heater/${plan.id}`) }}
+          className="mt-1 block text-left text-[10px] font-medium text-orange-600 hover:underline dark:text-orange-400">
+          {`Heat on ${fmtClock(plan.on_at!)} for ${plan.name.split(' ')[0]}’s flight`}
+        </button>
+      )}
       {error && <p className="mt-1 text-[10px] text-destructive">{error}</p>}
     </div>
     {open && (
@@ -98,7 +143,10 @@ export function HangarHeater() {
 
 const fmtTemp = (b: SwitcheOnBox) => b.temp != null ? `${Math.round(b.temp)}°${b.unit}` : '—'
 
-function ChannelList({ channels, busy, onFlip, big }: { channels: SwitcheOnChannel[]; busy: number | null; onFlip: (c: SwitcheOnChannel) => void; big: boolean }) {
+function ChannelList({ channels, busy, onFlip, big, autoOff, onOpen }: {
+  channels: SwitcheOnChannel[]; busy: number | null; onFlip: (c: SwitcheOnChannel) => void; big: boolean
+  autoOff: Map<number, { text: string; href: string | null }>; onOpen: (href: string) => void
+}) {
   return (
     <ul className={big ? 'space-y-3' : 'space-y-1'}>
       {channels.map(c => (
@@ -110,6 +158,24 @@ function ChannelList({ channels, busy, onFlip, big }: { channels: SwitcheOnChann
                 turning {c.pending ? 'on' : 'off'}{big ? ' at the next check-in' : ''}…
               </span>
             )}
+            {c.pending == null && autoOff.get(c.channel) && (() => {
+              const a = autoOff.get(c.channel)!
+              const cls = cn('block text-left', big ? 'text-xs' : 'text-[10px]',
+                a.text.startsWith('auto-off') ? 'text-orange-600 dark:text-orange-400' : 'text-muted-foreground')
+              // In the Hangar window, a heater with no auto-off gets a clear button to set one.
+              if (big && a.href?.startsWith('start:')) return (
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  no auto-off
+                  <button type="button" onClick={e => { e.stopPropagation(); onOpen(a.href!) }}
+                    className="rounded-md border border-orange-500/60 px-2 py-0.5 font-medium text-orange-600 hover:bg-orange-500/10 dark:text-orange-400">
+                    Set auto-off
+                  </button>
+                </span>
+              )
+              return a.href
+                ? <button type="button" className={cn(cls, 'hover:underline')} onClick={e => { e.stopPropagation(); onOpen(a.href!) }}>{a.text}</button>
+                : <span className={cls}>{a.text}</span>
+            })()}
           </span>
           <Toggle on={c.pending ?? c.on} waiting={c.pending != null} disabled={busy != null} label={c.name ?? `Output ${c.channel}`} onClick={() => onFlip(c)} />
         </li>
@@ -221,5 +287,42 @@ function HeaterDetail({ box, list, error }: { box: SwitcheOnBox; list: React.Rea
           )}
       </div>
     </div>
+  )
+}
+
+// Dashboard banner: a heater question waiting for my answer (on any device I'm signed in on).
+export function HeaterQuestion() {
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const [plans, setPlans] = useState<HeatPlan[]>([])
+  useEffect(() => {
+    const load = () => api.get<HeatPlan[]>('/heater/plans').then(setPlans).catch(() => {})
+    load()
+    const t = setInterval(load, 60000)
+    const onVis = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis) }
+  }, [])
+  const q = plans.find(p => p.status === 'asked' && p.user_id === user?.id)
+  // Open a waiting question straight away, once per question on this device (going back to
+  // the Dashboard then leaves the banner instead of jumping again).
+  useEffect(() => {
+    if (!q) return
+    const key = `heater-opened-${q.id}`
+    try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1') } catch { return }
+    navigate(`/heater/${q.id}`)
+  }, [q?.id])
+  if (!q) return null
+  const day = new Date(q.reservation_start).toDateString() === new Date().toDateString() ? 'today' : 'tomorrow'
+  return (
+    <button type="button" onClick={() => navigate(`/heater/${q.id}`)}
+      className="flex w-full items-center gap-3 rounded-lg border border-orange-500/50 bg-orange-500/10 px-3 py-2.5 text-left transition-colors hover:bg-orange-500/20">
+      <Flame className="h-5 w-5 shrink-0 text-orange-500" />
+      <span className="min-w-0 flex-1 text-sm">
+        <span className="font-medium">Heat the engine for your flight {day} at {fmtClock(q.reservation_start)}?</span>
+        <span className="block text-xs text-muted-foreground">Suggested: on at {fmtClock(q.suggested_at)}</span>
+      </span>
+      <span className="shrink-0 rounded-md bg-orange-500 px-2.5 py-1 text-xs font-medium text-white">Answer</span>
+    </button>
   )
 }
